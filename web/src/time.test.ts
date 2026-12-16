@@ -1,5 +1,12 @@
-import { expect, test } from "@playwright/test";
-import { fromClinicTime, toClinicTime } from "../src/time";
+import { expect, test } from "vitest";
+import { duration, fromClinicTime, toClinicTime } from "./time";
+
+test("pasa a horas a partir de 60 minutos", () => {
+  expect(duration(0)).toBe("0\u00a0min");
+  expect(duration(59)).toBe("59\u00a0min");
+  expect(duration(60)).toBe("1\u00a0h 0\u00a0min");
+  expect(duration(181)).toBe("3\u00a0h 1\u00a0min");
+});
 
 test("convierte la hora de la clínica en invierno, en verano y junto al cambio de hora", () => {
   for (const [clinic, instant] of [

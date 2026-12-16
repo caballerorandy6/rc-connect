@@ -1,45 +1,33 @@
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { api, type Schemas } from "./client";
 import { dateLocale, type Locale, messages } from "./i18n";
+import { Icon } from "./Icon";
+import { openTask } from "./openTask";
+import { phoneText } from "./phoneText";
+import { Tabs } from "./Tabs";
 import { fromClinicTime, toClinicTime } from "./time";
+import type { Tasks } from "./useTasks";
 
 type Task = Schemas["Task"];
 type Action = Schemas["Action"];
 type Text = (typeof messages)["es"];
 
-/** Cada cuánto se busca trabajo nuevo. El objetivo es que aparezca en menos de 5 segundos. */
-const REFRESH_MS = 3000;
-
 const ATTEMPTS = ["contacted", "no_answer", "busy", "voicemail"] as const;
 
-interface InboxProps {
-  locale: Locale;
-  onChange: () => void;
-  onSessionLost: () => void;
-}
-
-export function Inbox({ locale, onChange, onSessionLost }: InboxProps) {
-  const [list, setList] = useState<Schemas["TaskList"] | null>(null);
-  const [offline, setOffline] = useState(false);
+export function Inbox({ locale, tasks }: { locale: Locale; tasks: Tasks }) {
+  const { list, offline, load } = tasks;
+  const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState("");
   const [error, setError] = useState("");
   const t = messages[locale];
+  const problem = error || (offline && t.inboxOffline);
+  const current = list ? openTask(list.tasks, open)?.call_id : undefined;
 
-  const load = useCallback(async () => {
-    const { data, response } = await api
-      .GET("/api/tasks")
-      .catch(() => ({ data: undefined, response: undefined }));
-    if (response?.status === 401) onSessionLost();
-    setOffline(!data);
-    if (data) setList(data);
-  }, [onSessionLost]);
-
+  // La ficha que se ve se queda fija: una llamada nueva no la cambia a mitad de trabajo.
   useEffect(() => {
-    void load();
-    const timer = setInterval(() => void load(), REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [load]);
+    if (current) setOpen(current);
+  }, [current]);
 
   async function send(request: () => Promise<{ response: Response }>, success: string) {
     setBusy(true);
@@ -50,7 +38,6 @@ export function Inbox({ locale, onChange, onSessionLost }: InboxProps) {
       if (response.ok) setDone(success);
       else setError(response.status === 409 ? t.taskChanged : response.status === 422 ? t.taskInvalid : t.actionError);
       await load();
-      if (response.ok) onChange();
       return response.ok;
     } catch {
       setError(t.actionError);
@@ -73,21 +60,37 @@ export function Inbox({ locale, onChange, onSessionLost }: InboxProps) {
     );
 
   return (
-    <section aria-labelledby="inbox">
-      <h2 id="inbox">{t.inbox}</h2>
-      <p className="help">{t.inboxHelp}</p>
-      <p role="status" className="message">
-        {done}
-      </p>
-      <p role="alert" className="message error">
-        {error || (offline && t.inboxOffline)}
-      </p>
-      {list?.tasks.length === 0 && <p>{t.inboxEmpty}</p>}
-      <ol className="tasks" aria-label={t.inbox}>
+    <>
+      <h1>{t.inbox}</h1>
+      {/* Los avisos ocupan el sitio de la ayuda: la lista no se mueve. */}
+      <div className="notice-line">
+        {!done && !problem && <p className="help">{t.inboxHelp}</p>}
+        <p role="status" className="message">
+          {!problem && done}
+        </p>
+        <p role="alert" className="message error">
+          {problem}
+        </p>
+      </div>
+      {!list && !offline && <p>{t.loadingAccess}</p>}
+      {list?.tasks.length === 0 && (
+        <div className="empty">
+          <p>{t.inboxEmpty}</p>
+          <p className="help">{t.inboxEmptyHelp}</p>
+        </div>
+      )}
+      <ol
+        className="tasks"
+        aria-label={t.inbox}
+        // La última fila se queda con la altura que le sobra a la ficha.
+        style={{ gridTemplateRows: `repeat(${list?.tasks.length || 1}, auto) 1fr` }}
+      >
         {list?.tasks.map((task) => (
           <TaskItem
             key={task.call_id}
             task={task}
+            open={task.call_id === current}
+            onOpen={() => setOpen(task.call_id)}
             now={new Date(list.now)}
             locale={locale}
             busy={busy}
@@ -96,12 +99,14 @@ export function Inbox({ locale, onChange, onSessionLost }: InboxProps) {
           />
         ))}
       </ol>
-    </section>
+    </>
   );
 }
 
 interface TaskItemProps {
   task: Task;
+  open: boolean;
+  onOpen: () => void;
   now: Date;
   locale: Locale;
   busy: boolean;
@@ -111,78 +116,114 @@ interface TaskItemProps {
 
 const minutes = (seconds: number) => Math.floor(seconds / 60);
 
-function TaskItem({ task, now, locale, busy, act, correct }: TaskItemProps) {
+function TaskItem({ task, open, onOpen, now, locale, busy, act, correct }: TaskItemProps) {
   const t = messages[locale];
   const name = task.contact ?? t.unknownCaller;
-  const waiting = minutes((now.getTime() - Date.parse(task.opened_at)) / 1000);
-  const time = new Intl.DateTimeFormat(dateLocale[locale], {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: "America/Chicago",
-  });
+  const overdue = task.reasons.includes("overdue");
+  const why = task.reasons.filter((reason) => reason !== "overdue").map((reason) => t.reasons[reason]);
+  const waiting = t.waiting(minutes((now.getTime() - Date.parse(task.opened_at)) / 1000));
 
   return (
     <li>
-      <div className="task">
-        <div>
-          <h3>{name}</h3>
-          <p>
-            {task.phone && <a href={`tel:${task.phone}`}>{task.phone}</a>} {task.location}
-          </p>
-          <p className="help">
-            {t.outcomes[task.outcome]} · {task.campaign ?? t.unknownSource} · {t.waiting(waiting)}
-          </p>
-          {task.has_voicemail && (
-            <audio
-              controls
-              preload="none"
-              aria-label={t.voicemailOf(name)}
-              src={`/api/calls/${task.call_id}/voicemail`}
-            />
-          )}
-          {task.reasons.length > 0 && (
-            <p className={task.reasons.includes("overdue") ? "reasons overdue" : "reasons"}>
-              {task.reasons.map((reason) => t.reasons[reason]).join(" · ")}
-            </p>
-          )}
+      <div className={open ? "row open" : "row"}>
+        <Tabs name={task.contact} />
+        <div className="who-called">
+          <h2>
+            <button type="button" aria-current={open || undefined} onClick={onOpen}>
+              {name}
+            </button>
+          </h2>
+          <p>{why.length > 0 ? why.join(" · ") : t.outcomes[task.outcome]}</p>
         </div>
+        <p className={overdue ? "wait overdue" : "wait"}>
+          {overdue && (
+            <>
+              <Icon name="clock" /> {t.reasons.overdue},{" "}
+            </>
+          )}
+          {waiting}
+        </p>
         <div className="owner">
-          <p>{task.mine ? t.mine : task.assignee ? t.takenBy(task.assignee) : t.free}</p>
-          <p className="help">
-            {t.due} {time.format(new Date(task.due_at))}
-          </p>
-          {!task.assignee && (
+          {task.assignee ? (
+            <p>{task.mine ? t.mine : t.takenBy(task.assignee)}</p>
+          ) : (
             <button
               type="button"
               className="action"
               disabled={busy}
               aria-label={t.claimOf(name)}
-              onClick={() => void act(task, { action: "claim" }, t.claimed(name))}
+              onClick={() => {
+                onOpen();
+                void act(task, { action: "claim" }, t.claimed(name));
+              }}
             >
               {t.claim}
             </button>
           )}
-          {task.can_release && !task.mine && (
-            <button
-              type="button"
-              className="action quiet"
-              disabled={busy}
-              aria-label={t.releaseOf(name)}
-              onClick={() => void act(task, { action: "release" }, t.released(name))}
-            >
-              {t.release}
-            </button>
-          )}
         </div>
       </div>
+      {/* Al tomarla, la ficha vuelve a salir: ya es de quien la tomó. */}
+      {open && <File key={String(task.mine)} task={task} name={name} now={now} locale={locale} busy={busy} act={act} correct={correct} />}
+    </li>
+  );
+}
+
+type FileProps = Omit<TaskItemProps, "open" | "onOpen"> & { name: string };
+
+function File({ task, name, now, locale, busy, act, correct }: FileProps) {
+  const t = messages[locale];
+  const time = new Intl.DateTimeFormat(dateLocale[locale], {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "America/Chicago",
+  });
+  return (
+    <section className="file" aria-label={t.fileOf(name)}>
+      <div className="file-head">
+        <Tabs name={task.contact} size="big" />
+        <p className="name">{name}</p>
+        {task.phone && (
+          <a className="tel" href={`tel:${task.phone}`}>
+            {phoneText(task.phone)}
+          </a>
+        )}
+      </div>
+      {task.has_voicemail && (
+        <audio controls preload="none" aria-label={t.voicemailOf(name)} src={`/api/calls/${task.call_id}/voicemail`} />
+      )}
+      <dl>
+        <dt>{t.location}</dt>
+        <dd>{task.location}</dd>
+        <dt>{t.outcome}</dt>
+        <dd>{t.outcomes[task.outcome]}</dd>
+        <dt>{t.campaign}</dt>
+        <dd>{task.campaign ?? t.unknownSource}</dd>
+        <dt>{t.due}</dt>
+        <dd>{time.format(new Date(task.due_at))}</dd>
+      </dl>
       {task.seconds_to_first_attempt != null && (
         <p className="help">
           {t.firstAttempt(minutes(task.seconds_to_first_attempt))}
           {task.seconds_to_contact != null && ` · ${t.contactAfter(minutes(task.seconds_to_contact))}`}
         </p>
       )}
-      {task.mine && <Work task={task} name={name} now={now} t={t} busy={busy} act={act} correct={correct} />}
-    </li>
+      {task.mine ? (
+        <Work task={task} name={name} now={now} t={t} busy={busy} act={act} correct={correct} />
+      ) : (
+        !task.assignee && <p className="help">{t.takeFirst}</p>
+      )}
+      {task.can_release && !task.mine && (
+        <button
+          type="button"
+          className="action quiet"
+          disabled={busy}
+          aria-label={t.releaseOf(name)}
+          onClick={() => void act(task, { action: "release" }, t.released(name))}
+        >
+          {t.release}
+        </button>
+      )}
+    </section>
   );
 }
 
@@ -191,12 +232,21 @@ interface WorkProps extends Pick<TaskItemProps, "task" | "now" | "busy" | "act" 
   t: Text;
 }
 
+/** Al abrir un formulario, que se vea entero sin tener que buscarlo. */
+const reveal = (form: HTMLFormElement | null) => form?.scrollIntoView?.({ block: "nearest" });
+
 type Panel = "follow_up" | "book" | "dismiss" | "correct";
 
 function Work({ task, name, now, t, busy, act, correct }: WorkProps) {
   const [panel, setPanel] = useState<Panel | null>(null);
+  const [closed, setClosed] = useState<Panel | null>(null);
   const panels: Panel[] = ["follow_up", "book", "dismiss", "correct"];
-  const id = `${task.call_id}-panel`;
+
+  /** Vuelve a las opciones, con el foco en la que estaba abierta. */
+  function close() {
+    setClosed(panel);
+    setPanel(null);
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -211,12 +261,13 @@ function Work({ task, name, now, t, busy, act, correct }: WorkProps) {
           : panel === "dismiss"
             ? act(task, { action: "dismiss", reason }, t.dismissDone(name))
             : correct(task, { outcome: String(form.get("outcome")) as Schemas["Outcome"], reason });
-    if (await sent) setPanel(null);
+    if (await sent) close();
   }
 
   return (
     <div className="work">
-      <div className="actions" role="group" aria-label={t.attemptResult(name)}>
+      <h3>{t.howWasCall}</h3>
+      <div className="choices" role="group" aria-label={t.attemptResult(name)}>
         {ATTEMPTS.map((result) => (
           <button
             key={result}
@@ -229,66 +280,71 @@ function Work({ task, name, now, t, busy, act, correct }: WorkProps) {
           </button>
         ))}
       </div>
-      <div className="actions" role="group" aria-label={t.nextStep(name)}>
-        {panels.map((option) => (
+      <h3>{t.whatNext}</h3>
+      {!panel ? (
+        <div className="choices" role="group" aria-label={t.nextStep(name)}>
+          {panels.map((option) => (
+            <button
+              key={option}
+              type="button"
+              className="action quiet"
+              autoFocus={option === closed}
+              onClick={() => setPanel(option)}
+            >
+              {t.panels[option]}
+            </button>
+          ))}
           <button
-            key={option}
             type="button"
             className="action quiet"
-            aria-expanded={panel === option}
-            aria-controls={id}
-            onClick={() => setPanel(panel === option ? null : option)}
+            disabled={busy}
+            onClick={() => void act(task, { action: "release" }, t.released(name))}
           >
-            {t.panels[option]}
+            {t.release}
           </button>
-        ))}
-        <button
-          type="button"
-          className="action quiet"
-          disabled={busy}
-          onClick={() => void act(task, { action: "release" }, t.released(name))}
-        >
-          {t.release}
-        </button>
-      </div>
-      <div id={id}>
-        {panel && (
-          <form key={panel} onSubmit={(event) => void submit(event)}>
-            {(panel === "follow_up" || panel === "book") && (
-              <label>
-                {t.clinicTime}
-                <input
-                  name="at"
-                  type="datetime-local"
-                  required
-                  defaultValue={toClinicTime(new Date(now.getTime() + 60 * 60_000))}
-                />
-              </label>
-            )}
-            {panel === "correct" && (
-              <label>
-                {t.realOutcome}
-                <select name="outcome" defaultValue="answered">
-                  {(["answered", "missed", "voicemail"] as const).map((outcome) => (
-                    <option key={outcome} value={outcome}>
-                      {t.outcomes[outcome]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {(panel === "dismiss" || panel === "correct") && (
-              <label>
-                {t.reason}
-                <input name="reason" required maxLength={500} />
-              </label>
-            )}
+        </div>
+      ) : (
+        <form ref={reveal} onSubmit={(event) => void submit(event)}>
+          {(panel === "follow_up" || panel === "book") && (
+            <label>
+              {t.clinicTime}
+              <input
+                name="at"
+                type="datetime-local"
+                required
+                autoFocus
+                defaultValue={toClinicTime(new Date(now.getTime() + 60 * 60_000))}
+              />
+            </label>
+          )}
+          {panel === "correct" && (
+            <label>
+              {t.realOutcome}
+              <select name="outcome" defaultValue="answered">
+                {(["answered", "missed", "voicemail"] as const).map((outcome) => (
+                  <option key={outcome} value={outcome}>
+                    {t.outcomes[outcome]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {(panel === "dismiss" || panel === "correct") && (
+            <label>
+              {t.reason}
+              <input name="reason" required maxLength={500} autoFocus />
+            </label>
+          )}
+          <div className="choices">
             <button type="submit" className="action" disabled={busy}>
               {t.panels[panel]}
             </button>
-          </form>
-        )}
-      </div>
+            <button type="button" className="action quiet" onClick={close}>
+              {t.back}
+            </button>
+          </div>
+        </form>
+      )}
     </div>
   );
 }

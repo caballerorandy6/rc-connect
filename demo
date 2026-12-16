@@ -18,7 +18,7 @@ case "${1:-start}" in
   test)
     docker compose up --detach --wait db
     (cd server && cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked)
-    (cd web && pnpm install --frozen-lockfile && pnpm typecheck)
+    (cd web && pnpm install --frozen-lockfile && pnpm typecheck && pnpm test)
     "$0" start
     (cd web && pnpm test:e2e) ;;
   types)

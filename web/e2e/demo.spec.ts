@@ -1,5 +1,5 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { checkPage, enterAs, goTo } from "./helpers";
 
 const copy = {
   es: { button: "Español", title: "Control de la demo", advance: "Avanzar 5 minutos", reset: "Volver al inicio", done: "La demo ha vuelto al inicio.", count: "17 sedes" },
@@ -31,9 +31,7 @@ for (const [locale, text] of Object.entries(copy)) {
     await expect(page.getByText(text.done)).toBeVisible();
     await expect(time).toHaveAttribute("datetime", "2026-12-16T15:00:00Z");
 
-    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-    expect(overflow).toBeLessThanOrEqual(0);
+    await checkPage(page);
   });
 }
 
@@ -61,10 +59,10 @@ test("cada llamada simulada aparece en su sede con su resultado", async ({ page 
     await page.getByRole("button", { name: button, exact: true }).click();
     await expect(page.getByText(new RegExp(`a Clínica Jacaranda: ${outcome}\\.`))).toBeVisible();
   }
-  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await checkPage(page);
 
-  await page.goto("/");
-  await page.getByRole("button", { name: "Lucía Ferrer" }).click();
+  await enterAs(page, "Lucía Ferrer");
+  await goTo(page, "Llamadas");
   const rows = page.getByRole("region", { name: "Llamadas" }).getByRole("row");
   await expect(rows).toHaveCount(8);
   // La más reciente va primero.

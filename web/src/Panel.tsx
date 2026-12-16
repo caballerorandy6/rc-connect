@@ -2,30 +2,33 @@ import { type FormEvent, useState } from "react";
 import { api, type Schemas } from "./client";
 import { dateLocale, type Locale, messages } from "./i18n";
 import { Table } from "./Table";
+import { Who } from "./Tabs";
 
 type Campaign = Schemas["Campaign"];
 type Report = Schemas["ImportReport"];
 
-interface PanelProps {
-  campaigns: Campaign[];
-  places: Schemas["LocationResult"][];
-  /** Solo para quien puede ver pagos. */
-  ledger?: Schemas["Entry"][];
-  offers?: Schemas["Offer"][];
-  contacts?: Schemas["Contact"][];
-  locale: Locale;
-  onChange: () => Promise<void>;
+/** Campaña cuyos movimientos se miran; null es el origen desconocido. */
+export interface Chosen {
+  campaign: string | null;
 }
 
-export function Panel({ campaigns, places, ledger, offers, contacts, locale, onChange }: PanelProps) {
-  // Campaña cuyos movimientos se miran; null es el origen desconocido.
-  const [chosen, setChosen] = useState<{ campaign: string | null } | null>(null);
+const dollarsIn = (locale: Locale) => {
+  const currency = new Intl.NumberFormat(dateLocale[locale], { style: "currency", currency: "USD" });
+  return (cents: number) => currency.format(cents / 100);
+};
+
+interface ResultsProps {
+  campaigns: Campaign[];
+  places: Schemas["LocationResult"][];
+  locale: Locale;
+  /** Solo para quien puede ver los movimientos. */
+  onOpen?: (campaign: string | null) => void;
+}
+
+export function Results({ campaigns, places, locale, onOpen }: ResultsProps) {
   const t = messages[locale];
   const number = new Intl.NumberFormat(dateLocale[locale], { minimumFractionDigits: 1, maximumFractionDigits: 2 });
-  const currency = new Intl.NumberFormat(dateLocale[locale], { style: "currency", currency: "USD" });
-  const day = new Intl.DateTimeFormat(dateLocale[locale], { dateStyle: "medium", timeZone: "America/Chicago" });
-  const money = (cents: number) => currency.format(cents / 100);
-  const entries = ledger?.filter((entry) => !chosen || (entry.campaign ?? null) === chosen.campaign);
+  const money = dollarsIn(locale);
 
   const spend = (row: Campaign) => {
     if (row.spend_cents == null) return t.unknown;
@@ -33,26 +36,21 @@ export function Panel({ campaigns, places, ledger, offers, contacts, locale, onC
     return row.locations_without_spend > 0 ? t.incompleteSpend(total, row.locations_without_spend) : total;
   };
 
-  function open(campaign: string | null) {
-    setChosen({ campaign });
-    const target = document.getElementById("ledger");
-    target?.scrollIntoView();
-    target?.focus({ preventScroll: true });
-  }
-
   return (
     <>
+      <h1>{t.results}</h1>
       <Table
         title={t.campaigns}
         help={t.campaignsHelp}
         empty={t.empty}
         head={[t.campaign, t.spend, t.net, t.returned, t.contacts, t.calls, t.lost]}
+        numbers={[t.spend, t.net, t.returned, t.contacts, t.calls, t.lost]}
         rows={campaigns.map((row) => {
           const name = row.campaign ?? t.unknownSource;
           return [
             `${row.organization}${row.campaign}`,
-            ledger ? (
-              <button type="button" className="link" onClick={() => open(row.campaign ?? null)}>
+            onOpen ? (
+              <button type="button" className="link" onClick={() => onOpen(row.campaign ?? null)}>
                 {name}
               </button>
             ) : (
@@ -72,6 +70,7 @@ export function Panel({ campaigns, places, ledger, offers, contacts, locale, onC
         help={t.placesHelp}
         empty={t.empty}
         head={[t.location, t.calls, t.lost, t.unconfirmed, t.openTasks]}
+        numbers={[t.calls, t.lost, t.unconfirmed, t.openTasks]}
         rows={places.map((row) => [
           row.id,
           row.location,
@@ -81,34 +80,50 @@ export function Panel({ campaigns, places, ledger, offers, contacts, locale, onC
           row.open_tasks,
         ])}
       />
-      {entries && (
-        <div id="ledger" tabIndex={-1}>
-          <Table
-            title={t.ledger}
-            help={chosen ? t.ledgerOf(chosen.campaign ?? t.unknownSource) : t.ledgerHelp}
-            empty={t.ledgerEmpty}
-            head={[t.when, t.kind, t.campaign, t.contact, t.location, t.amount]}
-            rows={entries.map((row) => [
-              `${row.kind}${row.id}`,
-              day.format(new Date(row.at)),
-              t.kinds[row.kind],
-              row.campaign ?? t.unknownSource,
-              row.contact ?? "",
-              row.location,
-              money(row.amount_cents),
-            ])}
-          />
-          {chosen && (
-            <button type="button" className="action quiet" onClick={() => setChosen(null)}>
-              {t.showAll}
-            </button>
-          )}
-        </div>
+    </>
+  );
+}
+
+interface LedgerProps {
+  entries: Schemas["Entry"][];
+  contacts: Schemas["Contact"][];
+  chosen: Chosen | null;
+  locale: Locale;
+  onShowAll: () => void;
+  onChange: () => Promise<void>;
+}
+
+export function Ledger({ entries, contacts, chosen, locale, onShowAll, onChange }: LedgerProps) {
+  const t = messages[locale];
+  const day = new Intl.DateTimeFormat(dateLocale[locale], { dateStyle: "medium", timeZone: "America/Chicago" });
+  const money = dollarsIn(locale);
+  return (
+    <>
+      <Table
+        main
+        title={t.ledger}
+        help={chosen ? t.ledgerOf(chosen.campaign ?? t.unknownSource) : t.ledgerHelp}
+        empty={t.ledgerEmpty}
+        head={[t.when, t.kind, t.campaign, t.contact, t.location, t.amount]}
+        numbers={[t.amount]}
+        rows={entries
+          .filter((entry) => !chosen || (entry.campaign ?? null) === chosen.campaign)
+          .map((row) => [
+            `${row.kind}${row.id}`,
+            day.format(new Date(row.at)),
+            t.kinds[row.kind],
+            row.campaign ?? t.unknownSource,
+            row.contact ? <Who name={row.contact} unknown={t.unknownCaller} /> : "",
+            row.location,
+            money(row.amount_cents),
+          ])}
+      />
+      {chosen && (
+        <button type="button" className="action quiet" onClick={onShowAll}>
+          {t.showAll}
+        </button>
       )}
-      {ledger && <ImportForm contacts={contacts ?? []} locale={locale} onChange={onChange} />}
-      {offers?.map((offer) => (
-        <OfferSection key={offer.organization} offer={offer} money={money} locale={locale} onChange={onChange} />
-      ))}
+      <ImportForm contacts={contacts} locale={locale} onChange={onChange} />
     </>
   );
 }
@@ -126,7 +141,7 @@ function example(contacts: Schemas["Contact"][]): string {
   ].join("\n");
 }
 
-function ImportForm({ contacts, locale, onChange }: Pick<PanelProps, "locale" | "onChange"> & { contacts: Schemas["Contact"][] }) {
+function ImportForm({ contacts, locale, onChange }: Pick<LedgerProps, "contacts" | "locale" | "onChange">) {
   const [csv, setCsv] = useState("");
   const [report, setReport] = useState<Report | null>(null);
   const [failed, setFailed] = useState(false);
@@ -208,12 +223,12 @@ function ImportForm({ contacts, locale, onChange }: Pick<PanelProps, "locale" | 
   );
 }
 
-interface OfferProps extends Pick<PanelProps, "locale" | "onChange"> {
+interface OfferProps extends Pick<LedgerProps, "locale" | "onChange"> {
   offer: Schemas["Offer"];
-  money: (cents: number) => string;
 }
 
-function OfferSection({ offer, money, locale, onChange }: OfferProps) {
+export function OfferSection({ offer, locale, onChange }: OfferProps) {
+  const money = dollarsIn(locale);
   const [chosen, setChosen] = useState(offer.clinics[0]?.location_id ?? "");
   const [notice, setNotice] = useState<"offerSaved" | "actionError" | null>(null);
   const t = messages[locale];
@@ -245,10 +260,12 @@ function OfferSection({ offer, money, locale, onChange }: OfferProps) {
   return (
     <>
       <Table
+        main
         title={t.offer}
         help={t.offerHelp}
         empty={t.empty}
         head={[t.location, t.today, t.proposed, t.savings, t.result]}
+        numbers={[t.today, t.proposed, t.savings]}
         rows={offer.clinics.map((row) => [
           row.location_id,
           row.location,

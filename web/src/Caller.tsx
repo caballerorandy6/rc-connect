@@ -29,7 +29,7 @@ export function Caller({ locale }: { locale: Locale }) {
   }, []);
 
   return (
-    <>
+    <div className="handset">
       <h1>{t.callerTitle}</h1>
       <p className="notice">{t.notice}</p>
       <p className="help">{t.callerHelp}</p>
@@ -78,6 +78,6 @@ export function Caller({ locale }: { locale: Locale }) {
           </>
         )}
       </div>
-    </>
+    </div>
   );
 }

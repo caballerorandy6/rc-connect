@@ -1,16 +1,10 @@
-import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { messages } from "../src/i18n";
+import { checkPage, goTo, signedIn } from "./helpers";
 
 test.beforeEach(async ({ request }) => {
   expect((await request.post("/api/demo/reset")).ok()).toBe(true);
 });
-
-async function checkPage(page: Page) {
-  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
-}
 
 // El mismo recorrido que se enseña al presentar la demo.
 for (const [locale, language] of [["es", "Español"], ["en", "English"]] as const) {
@@ -23,7 +17,7 @@ for (const [locale, language] of [["es", "Español"], ["en", "English"]] as cons
     });
     const enter = async (name: string) => {
       await page.getByRole("button", { name }).click();
-      await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+      await signedIn(page, name);
     };
 
     await page.goto("/demo");
@@ -49,15 +43,19 @@ for (const [locale, language] of [["es", "Español"], ["en", "English"]] as cons
     await page.getByRole("button", { name: t.signOut }).click();
 
     await enter("Jordan Blake");
+    await goTo(page, t.ledger);
     await page.getByRole("button", { name: t.importExample }).click();
     await page.getByRole("button", { name: t.importCheck, exact: true }).click();
     await page.getByRole("button", { name: t.importSave, exact: true }).click();
+    await expect(page.getByText(t.importResult(true, 4, 0))).toBeVisible();
+    await goTo(page, t.results);
     const ads = page.getByRole("region", { name: t.campaigns, exact: true }).getByRole("row").filter({ hasText: "Google Ads" });
     await expect(ads).toContainText("$540.00");
     await expect(ads).toContainText("3.6×");
-    await expect(page.getByTestId("verdict")).toContainText(t.offerVerdicts.pays_more);
     await page.reload();
     await expect(ads).toContainText("3.6×");
+    await goTo(page, t.offer);
+    await expect(page.getByTestId("verdict")).toContainText(t.offerVerdicts.pays_more);
     await checkPage(page);
     expect(outside).toEqual([]);
   });

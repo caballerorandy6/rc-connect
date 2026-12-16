@@ -1,5 +1,5 @@
-import AxeBuilder from "@axe-core/playwright";
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
+import { checkPage, enterAs, goTo } from "./helpers";
 
 test.beforeEach(async ({ request }) => {
   expect((await request.post("/api/demo/reset")).ok()).toBe(true);
@@ -11,19 +11,7 @@ const simulate = async (request: APIRequestContext, scenario: string) =>
 const advance = async (request: APIRequestContext, minutes: number) =>
   expect((await request.post("/api/demo/clock/advance", { data: { seconds: minutes * 60 } })).ok()).toBe(true);
 
-const enterAs = async (page: Page, name: string) => {
-  await page.goto("/");
-  await page.getByRole("button", { name }).click();
-  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
-};
-
-const tasks = (page: Page) => page.getByRole("list", { name: "Llamadas por recuperar" }).getByRole("listitem");
-
-async function checkPage(page: Page) {
-  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
-}
+const tasks = (page: Page) => page.getByRole("list", { name: "Por llamar" }).getByRole("listitem");
 
 test("una llamada perdida aparece sola en menos de 5 segundos y acaba en cita", async ({ page, request }) => {
   await enterAs(page, "Lucía Ferrer");
@@ -84,6 +72,7 @@ test("confirmar un contacto dudoso cierra la tarea y corrige la llamada", async 
   await page.locator("form").getByRole("button", { name: "Corregir resultado" }).click();
   await expect(page.getByText("Resultado corregido. El original se conserva.")).toBeVisible();
   await expect(tasks(page)).toHaveCount(0);
+  await goTo(page, "Llamadas");
   await expect(page.getByRole("region", { name: "Llamadas", exact: true })).toContainText("Contestada");
 });
 
@@ -108,4 +97,23 @@ test("dirección suelta la tarea de otra persona para que no se quede atascada",
   await enterAs(page, "Elena Duarte");
   await page.getByRole("button", { name: "Soltar la llamada de Ana Ejemplo" }).click();
   await expect(page.getByRole("button", { name: "Tomar la llamada de Ana Ejemplo" })).toBeVisible();
+});
+
+test("abrir otra ficha no toma la llamada, y la del trabajo en curso no cambia sola", async ({ page, request }) => {
+  await simulate(request, "voicemail");
+  await enterAs(page, "Lucía Ferrer");
+  const file = (name: string) => page.getByRole("region", { name: `Ficha de ${name}` });
+  await expect(file("Ana Ejemplo")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Tomar la llamada de Ana Ejemplo" })).toBeVisible();
+  await page.getByRole("button", { name: "Tomar la llamada de Ana Ejemplo" }).click();
+  await page.getByRole("button", { name: "Descartar" }).click();
+  await page.getByLabel("Motivo").fill("Número equivocado");
+  expect((await request.post("/api/demo/morning")).ok()).toBe(true);
+  await expect(tasks(page)).not.toHaveCount(1, { timeout: 5000 });
+  await expect(page.getByLabel("Motivo")).toHaveValue("Número equivocado");
+  await checkPage(page);
+
+  await page.getByRole("button", { name: "Luis Muestra", exact: true }).first().click();
+  await expect(file("Luis Muestra")).toBeVisible();
+  await expect(tasks(page).filter({ hasText: "La tienes tú" })).toHaveCount(1);
 });

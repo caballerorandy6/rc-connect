@@ -24,3 +24,10 @@ export function fromClinicTime(value: string): Date {
   const guess = wanted - shift(wanted);
   return new Date(wanted - shift(guess));
 }
+
+/** Cuánto tiempo son esos minutos, sin obligar a dividir entre 60: «3 h 1 min». */
+export function duration(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = `${minutes % 60}\u00a0min`;
+  return hours > 0 ? `${hours}\u00a0h ${rest}` : rest;
+}

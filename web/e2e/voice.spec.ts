@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import AxeBuilder from "@axe-core/playwright";
 import { type Browser, expect, type Page, test } from "@playwright/test";
+import { goTo } from "./helpers";
 
 // La centralita es la misma para todas las pantallas: basta con probarla una vez.
 test.skip(({ viewport }) => (viewport?.width ?? 0) < 1000, "solo en ordenador");
@@ -120,10 +121,11 @@ test("suenan dos puestos, contesta uno, cambia de pantalla y pasa la llamada", a
   await patient.getByRole("button", { name: "Colgar" }).click();
   await expect(phone(marcos).getByText(/Teléfono listo/)).toBeVisible();
 
+  await expect(marcos.getByText("No queda ninguna llamada por devolver.")).toBeVisible();
+  await goTo(marcos, "Llamadas");
   const calls = marcos.getByRole("region", { name: "Llamadas", exact: true }).getByRole("row");
   await expect(calls).toHaveCount(2);
   for (const text of ["Ana Ejemplo", "8001", "Contestada", "2"]) await expect(calls.nth(1)).toContainText(text);
-  await expect(marcos.getByText("No queda ninguna llamada por devolver.")).toBeVisible();
 });
 
 test("cada clínica recibe solo sus llamadas", async ({ browser }) => {
@@ -133,7 +135,7 @@ test("cada clínica recibe solo sus llamadas", async ({ browser }) => {
     agent(browser, "Lucía Ferrer", LUCIA),
   ]);
   const warning = (clinic: string) => patient.getByText(`${clinic}: no hay nadie conectado`);
-  await expect(warning("Clínica Cedro")).toBeVisible();
+  await expect(warning("Clínica Cedro"), "Cierra antes cualquier pestaña abierta con Tomás Rey").toBeVisible();
   await expect(warning("Clínica Jacaranda")).toBeHidden();
   const tomas = await agent(browser, "Tomás Rey", TOMAS);
   await expect(warning("Clínica Cedro")).toBeHidden();
@@ -145,8 +147,9 @@ test("cada clínica recibe solo sus llamadas", async ({ browser }) => {
   await patient.getByRole("button", { name: "Colgar" }).click();
 
   const calls = (page: Page) => page.getByRole("region", { name: "Llamadas", exact: true });
+  await goTo(tomas, "Llamadas");
   await expect(calls(tomas)).toContainText("Clínica Cedro");
-  await lucia.reload();
+  await goTo(lucia, "Llamadas");
   await expect(lucia.getByText("Todavía no hay llamadas.")).toBeVisible();
 });
 
@@ -192,6 +195,7 @@ test("las llamadas funcionan con la aplicación apagada y aparecen al volver", a
   }
   await expect.poll(async () => (await request.get("/api/health").catch(() => null))?.ok() ?? false, { timeout: 20_000 }).toBe(true);
   await lucia.reload();
+  await goTo(lucia, "Llamadas");
   const calls = lucia.getByRole("region", { name: "Llamadas", exact: true }).getByRole("row");
   await expect(async () => {
     await lucia.reload();

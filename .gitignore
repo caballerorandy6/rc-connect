@@ -12,3 +12,5 @@ test-results
 voice/sonidos/*.onnx
 voice/sonidos/*.bin
 voice/sonidos/original.wav
+/.impeccable/hook.cache.json
+/.impeccable/questions

@@ -1,9 +1,13 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { api, type Schemas } from "./client";
 import { Inbox } from "./Inbox";
-import { Panel } from "./Panel";
+import { type Chosen, Ledger, OfferSection, Results } from "./Panel";
 import { Table } from "./Table";
 import { dateLocale, type Locale, messages } from "./i18n";
+import { phoneText } from "./phoneText";
+import { SECTIONS, type Section } from "./sections";
+import { Who } from "./Tabs";
+import type { Tasks } from "./useTasks";
 
 type Me = Schemas["Me"];
 type Text = (typeof messages)["es"];
@@ -14,18 +18,18 @@ export type Session = Me | null | undefined;
 interface AccessProps {
   locale: Locale;
   me: Session;
+  section: Section | undefined;
+  tasks: Tasks;
   failed: boolean;
   demo: Schemas["DemoPeople"] | null;
   /** Cambia al terminar una llamada, para volver a cargar los datos. */
   callsEnded: number;
-  inCall: boolean;
   load: () => Promise<void>;
-  onSessionLost: () => void;
+  navigate: (path: string) => void;
   onSignedIn: () => Promise<void>;
-  onSignedOut: () => void;
 }
 
-type WorkspaceProps = Pick<AccessProps, "locale" | "callsEnded" | "inCall" | "onSessionLost" | "onSignedOut">;
+type WorkspaceProps = Pick<AccessProps, "locale" | "section" | "tasks" | "callsEnded" | "navigate">;
 
 export function Access({ me, failed, demo, load, onSignedIn, ...workspace }: AccessProps) {
   const { locale } = workspace;
@@ -47,7 +51,7 @@ function Failure({ text, retry, onRetry }: { text: string; retry: string; onRetr
   );
 }
 
-function roleText(t: Text, membership: Schemas["Membership"]) {
+export function roleText(t: Text, membership: Schemas["Membership"]) {
   return `${t.roles[membership.role]} · ${membership.location ?? membership.organization}`;
 }
 
@@ -78,7 +82,7 @@ function SignIn({ t, demo, onSignedIn }: { t: Text; demo: AccessProps["demo"]; o
   }
 
   return (
-    <>
+    <div className="sign-in">
       <h1>{t.signIn}</h1>
       <p role="alert" className="message error">
         {error && t[error]}
@@ -118,7 +122,7 @@ function SignIn({ t, demo, onSignedIn }: { t: Text; demo: AccessProps["demo"]; o
           </button>
         </form>
       </section>
-    </>
+    </div>
   );
 }
 
@@ -158,10 +162,12 @@ async function loadData(me: Me): Promise<Data> {
   return { calls, contacts, campaigns, places, ledger, offers, log, organizations };
 }
 
-function Workspace({ me, locale, callsEnded, inCall, onSessionLost, onSignedOut }: WorkspaceProps & { me: Me }) {
+function Workspace({ me, locale, section, tasks, callsEnded, navigate }: WorkspaceProps & { me: Me }) {
   const [data, setData] = useState<Data | null>(null);
   const [failed, setFailed] = useState(false);
   const [actionFailed, setActionFailed] = useState(false);
+  // Campaña cuyos movimientos se miran; null es el origen desconocido.
+  const [chosen, setChosen] = useState<Chosen | null>(null);
   const t = messages[locale];
   const date = new Intl.DateTimeFormat(dateLocale[locale], {
     dateStyle: "medium",
@@ -178,9 +184,12 @@ function Workspace({ me, locale, callsEnded, inCall, onSessionLost, onSignedOut 
     }
   }, [me]);
 
+  // Cada sección se abre con datos recientes; mientras llegan, se ven los anteriores.
   useEffect(() => {
     void load();
-  }, [load]);
+    setActionFailed(false);
+    if (section !== "ledger") setChosen(null);
+  }, [load, section]);
 
   useEffect(() => {
     if (callsEnded === 0) return;
@@ -189,136 +198,130 @@ function Workspace({ me, locale, callsEnded, inCall, onSessionLost, onSignedOut 
     return () => clearTimeout(timer);
   }, [callsEnded, load]);
 
-  async function signOut() {
-    if (inCall && !window.confirm(t.signOutInCall)) return;
-    setActionFailed(false);
-    const ok = await api.POST("/api/logout").then(
-      ({ response }) => response.ok,
-      () => false,
-    );
-    if (ok) onSignedOut();
-    else setActionFailed(true);
-  }
-
   async function listen(recordingId: string) {
     setActionFailed(false);
     try {
       await new Audio(`/api/recordings/${recordingId}/audio`).play();
-      if (data?.log) await load();
     } catch {
       setActionFailed(true);
     }
   }
 
+  if (section === "inbox") return <Inbox locale={locale} tasks={tasks} />;
+  if (!data) {
+    return failed ? (
+      <Failure text={t.accessError} retry={t.retry} onRetry={load} />
+    ) : (
+      <p role="status">{t.loadingAccess}</p>
+    );
+  }
   return (
     <>
-      <div className="person">
-        <div>
-          <h1>{me.name}</h1>
-          <ul className="roles">
-            {me.is_platform_admin && <li>{t.platformAdmin}</li>}
-            {me.memberships.map((membership) => (
-              <li key={roleText(t, membership)}>{roleText(t, membership)}</li>
-            ))}
-          </ul>
-        </div>
-        <button type="button" className="action quiet" onClick={() => void signOut()}>
-          {t.signOut}
-        </button>
-      </div>
       <p role="alert" className="message error">
-        {actionFailed ? t.actionError : failed && data && t.refreshFailed}
+        {actionFailed ? t.actionError : failed && t.refreshFailed}
       </p>
-
-      {failed && !data ? (
-        <Failure text={t.accessError} retry={t.retry} onRetry={load} />
-      ) : !data ? (
-        <p role="status">{t.loadingAccess}</p>
-      ) : (
-        <>
-          {data.calls && <Inbox locale={locale} onChange={load} onSessionLost={onSessionLost} />}
-          {data.organizations && (
-            <Table
-              title={t.organizations}
-              help={t.organizationsHelp}
-              empty={t.empty}
-              head={[t.business, t.location, t.people]}
-              rows={data.organizations.map((row) => [row.id, row.name, t.locations(row.locations), row.people])}
-            />
-          )}
-          {data.campaigns && data.places && (
-            <Panel
-              campaigns={data.campaigns}
-              places={data.places}
-              ledger={data.ledger}
-              offers={data.offers}
-              contacts={data.contacts}
-              locale={locale}
-              onChange={load}
-            />
-          )}
-          {data.calls && (
-            <Table
-              title={t.calls}
-              empty={t.callsEmpty}
-              head={[t.when, t.contact, t.location, t.dialed, t.outcome, t.attempts]}
-              rows={data.calls.map((row) => [
-                row.id,
-                date.format(new Date(row.started_at)),
-                row.contact ?? t.unknownCaller,
-                row.location,
-                row.dialed ?? t.simulatedCall,
-                t.outcomes[row.outcome],
-                row.legs,
-              ])}
-            />
-          )}
-          {data.contacts && (
-            <Table
-              title={t.contacts}
-              empty={t.empty}
-              head={[t.name, t.phone, t.location, t.campaign, t.notes, t.recording]}
-              textColumn={t.notes}
-              rows={data.contacts.map((row) => [
-                row.id,
-                row.name,
-                row.phone,
-                row.location,
-                row.campaign ?? t.unknownSource,
-                row.notes,
-                row.recording_id && (
-                  <button
-                    type="button"
-                    className="action quiet"
-                    aria-label={t.listenTo(row.name, row.location)}
-                    onClick={() => void listen(row.recording_id!)}
-                  >
-                    {t.listen}
-                  </button>
-                ),
-              ])}
-            />
-          )}
-          {data.log && (
-            <Table
-              title={t.recordingLog}
-              help={t.recordingLogHelp}
-              empty={t.recordingLogEmpty}
-              head={[t.when, t.person, t.audio, t.contact, t.location, t.result]}
-              rows={data.log.map((row) => [
-                String(row.id),
-                date.format(new Date(row.at)),
-                row.person,
-                row.voicemail ? t.voicemail : t.recording,
-                row.contact ?? t.unknownCaller,
-                row.location,
-                row.allowed ? t.allowed : t.denied,
-              ])}
-            />
-          )}
-        </>
+      {section === "organizations" && data.organizations && (
+        <Table
+          main
+          title={t.organizations}
+          help={t.organizationsHelp}
+          empty={t.empty}
+          head={[t.business, t.location, t.people]}
+          numbers={[t.people]}
+          rows={data.organizations.map((row) => [row.id, row.name, t.locations(row.locations), row.people])}
+        />
+      )}
+      {section === "results" && data.campaigns && data.places && (
+        <Results
+          campaigns={data.campaigns}
+          places={data.places}
+          locale={locale}
+          onOpen={
+            data.ledger &&
+            ((campaign) => {
+              navigate(SECTIONS.ledger);
+              setChosen({ campaign });
+            })
+          }
+        />
+      )}
+      {section === "ledger" && data.ledger && (
+        <Ledger
+          entries={data.ledger}
+          contacts={data.contacts ?? []}
+          chosen={chosen}
+          locale={locale}
+          onShowAll={() => setChosen(null)}
+          onChange={load}
+        />
+      )}
+      {section === "offer" &&
+        data.offers?.map((offer) => (
+          <OfferSection key={offer.organization} offer={offer} locale={locale} onChange={load} />
+        ))}
+      {section === "calls" && data.calls && (
+        <Table
+          main
+          title={t.calls}
+          empty={t.callsEmpty}
+          head={[t.contact, t.when, t.location, t.dialed, t.outcome, t.attempts]}
+          numbers={[t.attempts]}
+          rows={data.calls.map((row) => [
+            row.id,
+            <Who name={row.contact} unknown={t.unknownCaller} />,
+            date.format(new Date(row.started_at)),
+            row.location,
+            row.dialed ?? t.simulatedCall,
+            t.outcomes[row.outcome],
+            row.legs,
+          ])}
+        />
+      )}
+      {section === "contacts" && data.contacts && (
+        <Table
+          main
+          title={t.contacts}
+          empty={t.empty}
+          head={[t.name, t.phone, t.location, t.campaign, t.notes, t.recording]}
+          textColumn={t.notes}
+          rows={data.contacts.map((row) => [
+            row.id,
+            <Who name={row.name} unknown={t.unknownCaller} />,
+            phoneText(row.phone),
+            row.location,
+            row.campaign ?? t.unknownSource,
+            row.notes,
+            row.recording_id && (
+              <button
+                type="button"
+                className="action quiet"
+                aria-label={t.listenTo(row.name, row.location)}
+                onClick={() => void listen(row.recording_id!)}
+              >
+                {t.listen}
+              </button>
+            ),
+          ])}
+        />
+      )}
+      {section === "recordingLog" && data.log && (
+        <Table
+          main
+          title={t.recordingLog}
+          help={t.recordingLogHelp}
+          empty={t.recordingLogEmpty}
+          head={[t.when, t.person, t.audio, t.contact, t.location, t.result]}
+          rows={data.log.map((row) => [
+            String(row.id),
+            date.format(new Date(row.at)),
+            row.person,
+            row.voicemail ? t.voicemail : t.recording,
+            <Who name={row.contact} unknown={t.unknownCaller} />,
+            row.location,
+            row.allowed ? t.allowed : t.denied,
+          ])}
+        />
       )}
     </>
   );
 }
-

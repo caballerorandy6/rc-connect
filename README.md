@@ -29,7 +29,7 @@ When a call goes unanswered, it becomes a task that someone owns until the patie
 | API contract | OpenAPI generated from Rust, typed client in TypeScript |
 | Database | PostgreSQL 17 |
 | Voice | Asterisk 22, WebRTC (JsSIP), coturn |
-| Tests | cargo test, Playwright, axe |
+| Tests | cargo test, Vitest, Testing Library, Playwright, axe |
 
 Decisions worth a look:
 
@@ -66,16 +66,15 @@ You also need Rust, Node 24, pnpm and Google Chrome.
 ./demo test
 ```
 
-This runs formatting, linting, 76 server tests and 56 browser tests. They cover real audio between browsers, permissions across clinics, accessibility checks and a phone system restart in the middle of a call.
+This runs formatting, linting, 76 server tests, 28 component tests and 58 browser tests. They cover real audio between browsers, permissions across clinics, accessibility checks and a phone system restart in the middle of a call.
 
-The browser tests reset the demo data.
+Close other demo tabs first: the browser tests reset the data and expect nobody else on the phone.
 
 ## Known limits
 
 - Phone accounts share one demo password. Production needs a temporary credential per person.
 - The demo controls have no password, so do not expose this setup to the internet.
 - Only tested in Chrome. Desk phones and real phone lines are not connected yet.
-- The visual design is provisional.
 
 ## Author
 

@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type Schemas } from "./client";
 import { type Locale, messages } from "./i18n";
+import { Icon } from "./Icon";
+import { phoneText } from "./phoneText";
+import { Tabs } from "./Tabs";
 import { type Presence, usePhone } from "./usePhone";
 
 const RETRY_MS = 5000;
@@ -71,7 +74,7 @@ function PhoneBar({ phone, locale, onCallEnd, onCallChange }: PhoneBarProps) {
   }, [peer, phone.colleagues]);
 
   const clinic = phone.lines.find(({ number }) => number === call?.dialed)?.location;
-  const who = caller ?? peer ?? "";
+  const who = caller ?? phoneText(peer ?? "");
   const state = !call
     ? line.online
       ? t.phoneReady(phone.account.extension)
@@ -84,79 +87,84 @@ function PhoneBar({ phone, locale, onCallEnd, onCallChange }: PhoneBarProps) {
         ? t.incoming(who)
         : t.calling(who);
 
+  // Mismo sitio para llamar a alguien y para pasarle una llamada. Solo se pasan las de fuera.
+  const team = !call ? line.online : call.active && call.dialed !== null;
+  const mood = !call ? "idle" : ringing ? "ringing" : call.held ? "held" : "talking";
+
   return (
-    <section className={ringing ? "phone ringing" : "phone"} aria-label={t.phoneBar}>
+    <section className={`phone ${mood}`} aria-label={t.phoneBar}>
       {/* Es la voz de la llamada en directo: no hay subtítulos. */}
       <audio ref={audio} data-testid="call-audio" />
-      <div>
-        <p role="status">{state}</p>
-        {call?.dialed && <p className="help">{t.dialedNumber(call.dialed, clinic)}</p>}
-        {silent && <p className="help">{t.soundBlocked}</p>}
-        <p role="alert" className="message">
-          {line.notice && t.phoneNotices[line.notice]}
-        </p>
+      <div className="line">
+        {call ? <Tabs name={caller} /> : <Icon name="phone" />}
+        <div className="state">
+          <p role="status">{state}</p>
+          {call?.dialed && <p className="detail">{t.dialedNumber(call.dialed, clinic)}</p>}
+          {silent && <p className="detail">{t.soundBlocked}</p>}
+          <p role="alert">{line.notice && t.phoneNotices[line.notice]}</p>
+        </div>
+        {call && (
+          <div className="actions">
+            {call.active && (
+              <>
+                <button type="button" className="action quiet" aria-pressed={call.muted} onClick={line.toggleMute}>
+                  {t.mute}
+                </button>
+                <button type="button" className="action quiet" aria-pressed={call.held} onClick={line.toggleHold}>
+                  {t.hold}
+                </button>
+              </>
+            )}
+            <button type="button" className="action danger" onClick={line.hangUp}>
+              {ringing ? t.reject : t.hangUp}
+            </button>
+            {ringing && (
+              <button type="button" className="action answer" onClick={line.answer}>
+                {t.answer}
+              </button>
+            )}
+          </div>
+        )}
       </div>
-      <div className="actions">
-        {!call &&
-          line.online &&
-          phone.colleagues.map((colleague) => (
+      {team && phone.colleagues.length > 0 && (
+        <div className="team">
+          <span aria-hidden="true">{call ? t.passTo : t.callTeam}</span>
+          {phone.colleagues.map(({ name, extension }) => (
             <ColleagueButton
-              key={colleague.extension}
-              text={t.callTo(colleague.name)}
-              presence={line.presence[colleague.extension]}
+              key={extension}
+              name={name}
+              verb={call ? t.passTo : t.callTeam}
+              presence={line.presence[extension]}
               locale={locale}
-              onClick={() => line.dial(colleague.extension)}
+              onClick={() => (call ? line.transfer(extension) : line.dial(extension))}
             />
           ))}
-        {ringing && (
-          <button type="button" className="action" onClick={line.answer}>
-            {t.answer}
-          </button>
-        )}
-        {call?.active && (
-          <>
-            <button type="button" className="action quiet" aria-pressed={call.muted} onClick={line.toggleMute}>
-              {t.mute}
-            </button>
-            <button type="button" className="action quiet" aria-pressed={call.held} onClick={line.toggleHold}>
-              {t.hold}
-            </button>
-            {/* Solo se pasan las llamadas de fuera. */}
-            {call.dialed &&
-              phone.colleagues.map((colleague) => (
-                <ColleagueButton
-                  key={colleague.extension}
-                  text={t.transferTo(colleague.name)}
-                  presence={line.presence[colleague.extension]}
-                  locale={locale}
-                  onClick={() => line.transfer(colleague.extension)}
-                />
-              ))}
-          </>
-        )}
-        {call && (
-          <button type="button" className="action danger" onClick={line.hangUp}>
-            {ringing ? t.reject : t.hangUp}
-          </button>
-        )}
-      </div>
+        </div>
+      )}
     </section>
   );
 }
 
 interface ColleagueButtonProps {
-  text: string;
+  name: string;
+  /** Qué hace el botón. Se ve al principio de la fila; aquí solo se oye. */
+  verb: string;
   /** Sin dato todavía, se deja intentar. */
   presence: Presence | undefined;
   locale: Locale;
   onClick: () => void;
 }
 
-function ColleagueButton({ text, presence = "free", locale, onClick }: ColleagueButtonProps) {
-  const t = messages[locale];
+export function ColleagueButton({ name, verb, presence = "free", locale, onClick }: ColleagueButtonProps) {
+  const state = presence === "free" ? null : messages[locale].presence[presence];
   return (
-    <button type="button" className="action quiet" disabled={presence !== "free"} onClick={onClick}>
-      {presence === "free" ? text : `${text} (${t.presence[presence]})`}
+    <button
+      type="button"
+      className={`colleague ${presence}`}
+      disabled={state !== null}
+      onClick={onClick}
+    >
+      <span className="heard">{verb}</span> {name} {state && <small>({state})</small>}
     </button>
   );
 }
