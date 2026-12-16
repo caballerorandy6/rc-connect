@@ -15,6 +15,9 @@ const show = (tasks: Schemas["Task"][] | null, offline = false) => {
   return { load, update: (next: Schemas["Task"][]) => rerender(<Inbox {...props(next)} />) };
 };
 
+/** Lo que se envía; pedir el historial de la ficha no cuenta. */
+const posts = (sent: ReturnType<typeof fakeServer>) => sent.filter(({ route }) => route.startsWith("POST"));
+
 const file = (name: string) => screen.getByRole("region", { name: `Ficha de ${name}` });
 
 test("vacía, explica qué pasará cuando llegue una llamada", () => {
@@ -46,7 +49,7 @@ test("tomar una llamada la pide al servidor, abre su ficha y lo confirma", async
   const { load } = show([task(), task({ call_id: "b", contact: "Luis Muestra" })]);
   await userEvent.click(screen.getByRole("button", { name: "Tomar la llamada de Luis Muestra" }));
   await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Ya tienes la llamada de Luis Muestra."));
-  expect(sent).toEqual([{ route: "POST /api/tasks/b/actions", body: { action: "claim" } }]);
+  expect(posts(sent)).toEqual([{ route: "POST /api/tasks/b/actions", body: { action: "claim" } }]);
   expect(load).toHaveBeenCalledOnce();
   expect(file("Luis Muestra")).toBeTruthy();
 });
@@ -72,8 +75,8 @@ test("solo quien la tiene puede anotar cómo fue, y la cita viaja con la hora de
   expect(when.value).toBe("2026-12-16T10:04");
   expect(document.activeElement).toBe(when);
   await user.click(within(form).getByRole("button", { name: "Guardar cita" }));
-  await waitFor(() => expect(sent).toHaveLength(1));
-  expect(sent[0]!.body).toEqual({ action: "book", at: "2026-12-16T16:04:00.000Z" });
+  await waitFor(() => expect(posts(sent)).toHaveLength(1));
+  expect(posts(sent)[0]!.body).toEqual({ action: "book", at: "2026-12-16T16:04:00.000Z" });
 });
 
 test("enseña lo que falta por saber y lo que ya venció", () => {

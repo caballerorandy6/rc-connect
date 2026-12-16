@@ -11,7 +11,7 @@ const simulate = async (request: APIRequestContext, scenario: string) =>
 const advance = async (request: APIRequestContext, minutes: number) =>
   expect((await request.post("/api/demo/clock/advance", { data: { seconds: minutes * 60 } })).ok()).toBe(true);
 
-const tasks = (page: Page) => page.getByRole("list", { name: "Por llamar" }).getByRole("listitem");
+const tasks = (page: Page) => page.getByRole("list", { name: "Por llamar" }).locator("> li");
 
 test("una llamada perdida aparece sola en menos de 5 segundos y acaba en cita", async ({ page, request }) => {
   await enterAs(page, "Lucía Ferrer");
@@ -28,12 +28,31 @@ test("una llamada perdida aparece sola en menos de 5 segundos y acaba en cita", 
   await page.getByRole("button", { name: "Hablamos" }).click();
   await expect(tasks(page)).toContainText("Primer intento: 4 min · Contacto: 7 min");
 
+  const history = page.getByRole("region", { name: "Historial" });
+  await expect(history.getByRole("listitem")).toContainText([
+    "Lucía Ferrer llamó y hablaron",
+    "Lucía Ferrer llamó y no contestó nadie",
+    "Lucía Ferrer tomó la llamada",
+    "Llamó: perdida",
+  ]);
+
   await page.getByRole("button", { name: "Guardar cita" }).click();
   await page.getByLabel("Fecha y hora de la clínica").fill("2026-12-17T10:00");
   await checkPage(page);
   await page.locator("form").getByRole("button", { name: "Guardar cita" }).click();
   await expect(page.getByText("Cita guardada para Ana Ejemplo.")).toBeVisible();
   await expect(tasks(page)).toHaveCount(0);
+});
+
+test("la ficha enseña también las llamadas anteriores del paciente", async ({ page, request }) => {
+  // Por la mañana, Ana llamó y le contestaron.
+  expect((await request.post("/api/demo/morning")).ok()).toBe(true);
+  await simulate(request, "voicemail");
+  await enterAs(page, "Lucía Ferrer");
+  await expect(page.getByRole("region", { name: "Ficha de Ana Ejemplo" })).toBeVisible();
+  const history = page.getByRole("region", { name: "Historial" });
+  await expect(history.getByRole("listitem")).toContainText(["Llamó: buzón de voz", "Llamó: contestada"]);
+  await checkPage(page);
 });
 
 test("si otra persona la tomó antes, lo explica y actualiza la lista", async ({ browser, page, request }) => {

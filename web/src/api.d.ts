@@ -796,6 +796,14 @@ export interface components {
             name: string;
             timezone: string;
         };
+        /** @description Otra llamada de la misma persona a la misma sede. */
+        OtherCall: {
+            /** Format: uuid */
+            id: string;
+            outcome: components["schemas"]["Outcome"];
+            /** Format: date-time */
+            started_at: string;
+        };
         /** @enum {string} */
         Outcome: "in_progress" | "answered" | "unconfirmed" | "voicemail" | "missed" | "busy" | "failed";
         Overview: {
@@ -910,6 +918,8 @@ export interface components {
         TaskChange: components["schemas"]["Action"] | components["schemas"]["SystemChange"];
         TaskDetail: components["schemas"]["Task"] & {
             history: components["schemas"]["TaskEvent"][];
+            /** @description Las más recientes primero. */
+            other_calls: components["schemas"]["OtherCall"][];
         };
         TaskEvent: {
             /** Format: date-time */

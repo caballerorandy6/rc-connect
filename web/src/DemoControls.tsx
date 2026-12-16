@@ -78,7 +78,7 @@ export function DemoControls({ locale }: { locale: Locale }) {
         <>
           <section aria-labelledby="clock">
             <h2 id="clock">{t.clock}</h2>
-            <time dateTime={overview.now} data-testid="demo-time">
+            <time className="clock" dateTime={overview.now} data-testid="demo-time">
               {new Intl.DateTimeFormat(dateLocale[locale], {
                 dateStyle: "full",
                 timeStyle: "short",

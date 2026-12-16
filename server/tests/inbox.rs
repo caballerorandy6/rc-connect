@@ -274,3 +274,45 @@ async fn direccion_puede_soltar_la_tarea_y_nadie_mas_la_cierra_por_detras(pool: 
     let (status, _) = post(&app, &marcos, &correction, body).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 }
+
+#[sqlx::test]
+async fn la_ficha_trae_las_demas_llamadas_de_esa_persona_y_de_nadie_mas(pool: PgPool) {
+    let app = demo(&pool).await;
+    let cookie = login(&app, "lucia").await;
+    let mut paths = Vec::new();
+    for scenario in [Scenario::Answered, Scenario::Busy, Scenario::NoAnswer] {
+        paths.push(simulate(&app, scenario).await);
+        advance(&app, 60).await;
+    }
+    // Las tres llamadas pasan a ser de la misma persona, y una cuarta es de otra.
+    let ids: Vec<Uuid> = paths
+        .iter()
+        .map(|path| path.rsplit('/').next().unwrap().parse().unwrap())
+        .collect();
+    let stranger = simulate(&app, Scenario::Busy).await;
+    let people: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT c.id FROM contacts c JOIN calls k USING (location_id) WHERE k.id = $1 ORDER BY c.id LIMIT 2",
+    )
+    .bind(ids[0])
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE calls SET contact_id = CASE WHEN id = ANY($1) THEN $2 ELSE $3 END")
+        .bind(&ids)
+        .bind(people[0])
+        .bind(people[1])
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let (_, task) = get(&app, &cookie, &paths[2]).await;
+    let others: Vec<_> = task["other_calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|call| call["outcome"].as_str().unwrap())
+        .collect();
+    assert_eq!(others, ["busy", "answered"]);
+    let (_, task) = get(&app, &cookie, &stranger).await;
+    assert_eq!(task["other_calls"], json!([]));
+}

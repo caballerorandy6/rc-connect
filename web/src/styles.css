@@ -978,6 +978,30 @@ textarea {
   margin-top: 0.5rem;
 }
 
+.file .history {
+  margin-top: 0;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.9375rem;
+}
+
+.history li {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr);
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  line-height: 1.3;
+}
+
+.history time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.history span {
+  overflow-wrap: anywhere;
+}
+
 .notice-line {
   min-height: 1.5em;
   margin-top: 0.25rem;
@@ -1147,7 +1171,7 @@ main > .action {
   margin-top: 1rem;
 }
 
-time {
+.clock {
   display: block;
   margin-top: 0.5rem;
   font-size: 1.5rem;

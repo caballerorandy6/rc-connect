@@ -2231,6 +2231,28 @@
           }
         }
       },
+      "OtherCall": {
+        "type": "object",
+        "description": "Otra llamada de la misma persona a la misma sede.",
+        "required": [
+          "id",
+          "started_at",
+          "outcome"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "Outcome": {
         "type": "string",
         "enum": [
@@ -2648,7 +2670,8 @@
           {
             "type": "object",
             "required": [
-              "history"
+              "history",
+              "other_calls"
             ],
             "properties": {
               "history": {
@@ -2656,6 +2679,13 @@
                 "items": {
                   "$ref": "#/components/schemas/TaskEvent"
                 }
+              },
+              "other_calls": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OtherCall"
+                },
+                "description": "Las más recientes primero."
               }
             }
           }

@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { api, type Schemas } from "./client";
 import { dateLocale, type Locale, messages } from "./i18n";
+import { History } from "./History";
 import { Icon } from "./Icon";
 import { openTask } from "./openTask";
 import { phoneText } from "./phoneText";
@@ -223,6 +224,7 @@ function File({ task, name, now, locale, busy, act, correct }: FileProps) {
           {t.release}
         </button>
       )}
+      <History task={task} busy={busy} locale={locale} />
     </section>
   );
 }

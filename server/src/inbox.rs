@@ -293,11 +293,21 @@ pub struct TaskEvent {
     change: Jsonb<TaskChange>,
 }
 
+/// Otra llamada de la misma persona a la misma sede.
+#[derive(Serialize, ToSchema, sqlx::FromRow)]
+pub struct OtherCall {
+    id: Uuid,
+    started_at: DateTime<Utc>,
+    outcome: Outcome,
+}
+
 #[derive(Serialize, ToSchema)]
 pub struct TaskDetail {
     #[serde(flatten)]
     task: Task,
     history: Vec<TaskEvent>,
+    /// Las más recientes primero.
+    other_calls: Vec<OtherCall>,
 }
 
 async fn detail(
@@ -313,9 +323,27 @@ async fn detail(
          WHERE e.call_id = $1 ORDER BY e.id",
     )
     .bind(id)
+    .fetch_all(&mut *connection)
+    .await?;
+    // De un desconocido solo se sabe el teléfono.
+    let other_calls = sqlx::query_as(
+        "SELECT k.id, k.started_at, k.outcome
+         FROM calls me
+         LEFT JOIN voice_calls mine ON mine.call_id = me.id
+         JOIN calls k ON k.location_id = me.location_id AND k.id <> me.id
+         LEFT JOIN voice_calls v ON v.call_id = k.id
+         WHERE me.id = $1
+           AND (k.contact_id = me.contact_id OR me.contact_id IS NULL AND v.caller = mine.caller)
+         ORDER BY k.started_at DESC, k.id DESC LIMIT 20",
+    )
+    .bind(id)
     .fetch_all(connection)
     .await?;
-    Ok(TaskDetail { task, history })
+    Ok(TaskDetail {
+        task,
+        history,
+        other_calls,
+    })
 }
 
 #[utoipa::path(get, path = "/api/tasks/{id}", params(("id" = Uuid, Path)), responses(
