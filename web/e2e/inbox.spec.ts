@@ -1,0 +1,111 @@
+import AxeBuilder from "@axe-core/playwright";
+import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
+
+test.beforeEach(async ({ request }) => {
+  expect((await request.post("/api/demo/reset")).ok()).toBe(true);
+});
+
+const simulate = async (request: APIRequestContext, scenario: string) =>
+  expect((await request.post("/api/demo/calls", { data: { scenario } })).ok()).toBe(true);
+
+const advance = async (request: APIRequestContext, minutes: number) =>
+  expect((await request.post("/api/demo/clock/advance", { data: { seconds: minutes * 60 } })).ok()).toBe(true);
+
+const enterAs = async (page: Page, name: string) => {
+  await page.goto("/");
+  await page.getByRole("button", { name }).click();
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+};
+
+const tasks = (page: Page) => page.getByRole("list", { name: "Llamadas por recuperar" }).getByRole("listitem");
+
+async function checkPage(page: Page) {
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+}
+
+test("una llamada perdida aparece sola en menos de 5 segundos y acaba en cita", async ({ page, request }) => {
+  await enterAs(page, "Lucía Ferrer");
+  await expect(page.getByText("No queda ninguna llamada por devolver.")).toBeVisible();
+  await simulate(request, "no_answer");
+  await expect(tasks(page)).toHaveCount(1, { timeout: 5000 });
+
+  await page.getByRole("button", { name: "Tomar la llamada de Ana Ejemplo" }).click();
+  await expect(tasks(page)).toContainText("La tienes tú");
+  await advance(request, 4);
+  await page.getByRole("button", { name: "No contesta" }).click();
+  await expect(tasks(page)).toContainText("Primer intento: 4 min");
+  await advance(request, 3);
+  await page.getByRole("button", { name: "Hablamos" }).click();
+  await expect(tasks(page)).toContainText("Primer intento: 4 min · Contacto: 7 min");
+
+  await page.getByRole("button", { name: "Guardar cita" }).click();
+  await page.getByLabel("Fecha y hora de la clínica").fill("2026-12-17T10:00");
+  await checkPage(page);
+  await page.locator("form").getByRole("button", { name: "Guardar cita" }).click();
+  await expect(page.getByText("Cita guardada para Ana Ejemplo.")).toBeVisible();
+  await expect(tasks(page)).toHaveCount(0);
+});
+
+test("si otra persona la tomó antes, lo explica y actualiza la lista", async ({ browser, page, request }) => {
+  await simulate(request, "busy");
+  await enterAs(page, "Lucía Ferrer");
+  await expect(tasks(page)).toHaveCount(1);
+  // La lista de Lucía se queda parada hasta que pulse.
+  let frozen = true;
+  const stale = await (await page.request.get("/api/tasks")).text();
+  await page.route("**/api/tasks", (route) =>
+    frozen ? route.fulfill({ body: stale, contentType: "application/json" }) : route.continue(),
+  );
+
+  const other = await (await browser.newContext()).newPage();
+  await enterAs(other, "Marcos Vidal");
+  await other.getByRole("button", { name: /^Tomar la llamada/ }).click();
+  await expect(tasks(other)).toContainText("La tienes tú");
+
+  await page.route("**/api/tasks/*/actions", (route) => {
+    frozen = false;
+    return route.continue();
+  });
+  await page.getByRole("button", { name: /^Tomar la llamada/ }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Otra persona cambió esta tarea antes" })).toBeVisible();
+  await expect(tasks(page)).toContainText("La tiene Marcos Vidal");
+  await expect(page.getByRole("button", { name: /^Tomar la llamada/ })).toHaveCount(0);
+  await other.context().close();
+});
+
+test("confirmar un contacto dudoso cierra la tarea y corrige la llamada", async ({ page, request }) => {
+  await simulate(request, "phone_system");
+  await enterAs(page, "Lucía Ferrer");
+  await page.getByRole("button", { name: /^Tomar la llamada/ }).click();
+  await page.getByRole("button", { name: "Corregir resultado" }).click();
+  await page.getByLabel("Motivo").fill("Hablé yo con Ana");
+  await page.locator("form").getByRole("button", { name: "Corregir resultado" }).click();
+  await expect(page.getByText("Resultado corregido. El original se conserva.")).toBeVisible();
+  await expect(tasks(page)).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Llamadas", exact: true })).toContainText("Contestada");
+});
+
+test("avisa si se pierde la conexión y se recupera sola", async ({ page, request }) => {
+  await simulate(request, "voicemail");
+  await enterAs(page, "Lucía Ferrer");
+  await expect(tasks(page)).toContainText("Dejó un mensaje");
+  await page.route("**/api/tasks", (route) => route.abort());
+  await expect(page.getByText(/Sin conexión con el servidor/)).toBeVisible();
+  await expect(tasks(page)).toHaveCount(1);
+  await page.unroute("**/api/tasks");
+  await expect(page.getByText(/Sin conexión con el servidor/)).toHaveCount(0);
+});
+
+test("dirección suelta la tarea de otra persona para que no se quede atascada", async ({ page, request }) => {
+  await simulate(request, "no_answer");
+  await enterAs(page, "Lucía Ferrer");
+  await page.getByRole("button", { name: "Tomar la llamada de Ana Ejemplo" }).click();
+  await expect(tasks(page)).toContainText("La tienes tú");
+  await page.getByRole("button", { name: "Salir" }).click();
+
+  await enterAs(page, "Elena Duarte");
+  await page.getByRole("button", { name: "Soltar la llamada de Ana Ejemplo" }).click();
+  await expect(page.getByRole("button", { name: "Tomar la llamada de Ana Ejemplo" })).toBeVisible();
+});

@@ -1,0 +1,84 @@
+# RC Connect
+
+A business phone system and call tracking in one bilingual (English/Spanish) web app, built for networks of clinics.
+
+When a call goes unanswered, it becomes a task that someone owns until the patient gets a call back. Managers also see which campaign brought each call and how much it returned.
+
+[Versión en español](README.es.md) · [Architecture](docs/architecture.md)
+
+![Front desk talking to a patient, with mute, hold and transfer buttons](docs/img/call.png)
+
+> **Status:** working local demo. Every person, clinic, phone number and amount is made up. Voice between browsers is real; nothing is connected to the public phone network.
+
+## What it does
+
+- **Browser phone.** A call rings on several desks at once. Answer, mute, hold, transfer and see which colleagues are available.
+- **Voicemail.** After 15 seconds, the caller hears a bilingual notice for that clinic and can leave a message.
+- **Call recovery inbox.** Missed calls become tasks with an owner, a due time and a history of attempts.
+- **Campaign results.** Spend, net collections and return by campaign. If a cost is missing, the app says so instead of treating it as zero.
+- **Permissions by company, clinic and role.** Reception only sees its own clinic. Marketing sees totals, never names or phone numbers.
+
+![Campaign results with spend, net collected and return](docs/img/campaigns.png)
+
+## How it is built
+
+| Part | Technology |
+|---|---|
+| Server | Rust, Axum, Tokio, SQLx |
+| Web | React 19, TypeScript, Vite |
+| API contract | OpenAPI generated from Rust, typed client in TypeScript |
+| Database | PostgreSQL 17 |
+| Voice | Asterisk 22, WebRTC (JsSIP), coturn |
+| Tests | cargo test, Playwright, axe |
+
+Decisions worth a look:
+
+- **Calls survive an app outage.** Asterisk routes calls on its own and logs each step. The server reads that log and catches up when it returns.
+- **Reading the same event twice changes nothing.** Events are immutable, and each call's outcome is recalculated from them.
+- **A call and its task are saved in one transaction**, so a missed call cannot end up without a task.
+- **Money is stored in whole cents**, and unknown values stay unknown.
+
+More detail in [docs/architecture.md](docs/architecture.md).
+
+## Run it
+
+You need Docker. The first start takes a few minutes.
+
+```bash
+./demo          # starts everything at http://localhost:4000
+./demo stop     # stops it and keeps the data
+./demo clean    # deletes this demo's database
+```
+
+To hear a call:
+
+1. Open `http://localhost:4000` in Chrome and enter as **Lucía Ferrer**.
+2. In another tab, open **Patient phone** and allow the microphone.
+3. Press **Call Clínica Jacaranda** and answer in Lucía's tab. Use headphones.
+
+To see the app with data, open **Demo controls** and press **Simulate a morning across the network**.
+
+## Tests
+
+You also need Rust, Node 24, pnpm and Google Chrome.
+
+```bash
+./demo test
+```
+
+This runs formatting, linting, 76 server tests and 56 browser tests. They cover real audio between browsers, permissions across clinics, accessibility checks and a phone system restart in the middle of a call.
+
+The browser tests reset the demo data.
+
+## Known limits
+
+- Phone accounts share one demo password. Production needs a temporary credential per person.
+- The demo controls have no password, so do not expose this setup to the internet.
+- Only tested in Chrome. Desk phones and real phone lines are not connected yet.
+- The visual design is provisional.
+
+## Author
+
+Randy Caballero · [GitHub](https://github.com/caballerorandy6)
+
+© 2026 Randy Caballero. Published as a portfolio project; no open-source license is granted. Voice credits are in [CREDITOS.md](voice/sonidos/CREDITOS.md).

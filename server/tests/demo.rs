@@ -1,0 +1,136 @@
+use std::path::Path;
+
+use axum::{
+    Router,
+    body::{Body, to_bytes},
+    http::{Request, StatusCode},
+};
+use rc_connect::{routes, seed};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use tower::ServiceExt;
+
+fn demo_app(pool: PgPool) -> Router {
+    routes::app(pool, true, None, Path::new("no-existe"))
+}
+
+async fn call(app: &Router, method: &str, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+    let request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("content-type", "application/json")
+        .body(body.map_or_else(Body::empty, |value| Body::from(value.to_string())))
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), 1_000_000).await.unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+#[sqlx::test]
+async fn carga_dos_empresas_con_sus_sedes(pool: PgPool) {
+    seed::ensure_seeded(&pool).await.unwrap();
+    let (status, body) = call(&demo_app(pool), "GET", "/api/demo/overview", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let sizes: Vec<_> = body["organizations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|organization| organization["locations"].as_array().unwrap().len())
+        .collect();
+    assert_eq!(sizes, [17, 2]);
+}
+
+#[sqlx::test]
+async fn reiniciar_devuelve_siempre_el_mismo_estado(pool: PgPool) {
+    seed::ensure_seeded(&pool).await.unwrap();
+    let app = demo_app(pool.clone());
+    let (_, initial) = call(&app, "GET", "/api/demo/overview", None).await;
+
+    let (status, clock) = call(
+        &app,
+        "POST",
+        "/api/demo/clock/advance",
+        Some(json!({ "seconds": 120 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(clock["now"], "2026-12-16T15:02:00Z");
+    sqlx::query("DELETE FROM locations")
+        .execute(&pool)
+        .await
+        .unwrap();
+    // Volver a arrancar no pisa los cambios.
+    seed::ensure_seeded(&pool).await.unwrap();
+    let (_, changed) = call(&app, "GET", "/api/demo/overview", None).await;
+    assert_ne!(changed, initial);
+
+    let (status, _) = call(&app, "POST", "/api/demo/reset", None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, restored) = call(&app, "GET", "/api/demo/overview", None).await;
+    assert_eq!(restored, initial);
+}
+
+#[sqlx::test]
+async fn rechaza_un_avance_no_valido(pool: PgPool) {
+    seed::ensure_seeded(&pool).await.unwrap();
+    let (status, _) = call(
+        &demo_app(pool),
+        "POST",
+        "/api/demo/clock/advance",
+        Some(json!({ "seconds": 0 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[sqlx::test]
+async fn no_reinicia_si_hay_una_empresa_real(pool: PgPool) {
+    seed::ensure_seeded(&pool).await.unwrap();
+    sqlx::query("UPDATE organizations SET is_demo = false WHERE name = 'Demo Auto Repair'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(seed::reset(&pool).await.is_err());
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM locations")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 19);
+}
+
+#[sqlx::test]
+async fn sin_modo_demo_no_existen_los_controles(pool: PgPool) {
+    let app = routes::app(pool, false, None, Path::new("no-existe"));
+    for (method, path) in [
+        ("GET", "/api/demo/overview"),
+        ("POST", "/api/demo/clock/advance"),
+        ("POST", "/api/demo/reset"),
+    ] {
+        assert_eq!(
+            call(&app, method, path, None).await.0,
+            StatusCode::NOT_FOUND,
+            "{path}"
+        );
+    }
+    assert_eq!(
+        call(&app, "GET", "/api/health", None).await.0,
+        StatusCode::OK
+    );
+}
+
+#[sqlx::test]
+async fn envia_las_cabeceras_de_seguridad(pool: PgPool) {
+    let request = Request::get("/api/health").body(Body::empty()).unwrap();
+    let response = demo_app(pool).oneshot(request).await.unwrap();
+    for name in [
+        "content-security-policy",
+        "x-content-type-options",
+        "x-frame-options",
+    ] {
+        assert!(response.headers().contains_key(name), "falta {name}");
+    }
+}

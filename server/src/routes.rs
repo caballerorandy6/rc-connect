@@ -1,0 +1,269 @@
+use std::{path::Path, sync::Arc};
+
+use axum::{
+    Json, Router,
+    extract::{FromRef, State},
+    http::{HeaderName, HeaderValue, StatusCode, header},
+    routing::any,
+};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
+use tower_http::{
+    services::{ServeDir, ServeFile},
+    set_header::SetResponseHeaderLayer,
+    trace::TraceLayer,
+};
+use utoipa::{OpenApi, ToSchema};
+use utoipa_axum::{router::OpenApiRouter, routes};
+use uuid::Uuid;
+
+use crate::{
+    auth, call_log, clock,
+    error::{AppError, ErrorBody},
+    finance, inbox, records, seed,
+    voice::{self, Voice},
+};
+
+const SECURITY_HEADERS: [(&str, &str); 4] = [
+    ("x-content-type-options", "nosniff"),
+    ("x-frame-options", "DENY"),
+    ("referrer-policy", "same-origin"),
+    // El micrófono es para el teléfono del navegador.
+    (
+        "permissions-policy",
+        "microphone=(self), camera=(), geolocation=()",
+    ),
+];
+
+#[derive(OpenApi)]
+#[openapi(info(title = "RC Connect", description = "API interna de RC Connect"))]
+struct ApiDoc;
+
+#[derive(Serialize, ToSchema)]
+struct Health {
+    status: &'static str,
+}
+
+#[derive(Serialize, ToSchema, sqlx::FromRow)]
+struct Organization {
+    id: Uuid,
+    name: String,
+    timezone: String,
+    default_locale: String,
+    locations: Vec<String>,
+}
+
+#[derive(Serialize, ToSchema)]
+struct Overview {
+    now: DateTime<Utc>,
+    organizations: Vec<Organization>,
+}
+
+#[derive(Deserialize, ToSchema)]
+struct AdvanceClock {
+    #[schema(minimum = 1, maximum = 86400)]
+    seconds: i64,
+}
+
+#[derive(Serialize, ToSchema)]
+struct ClockState {
+    now: DateTime<Utc>,
+}
+
+#[derive(Clone)]
+pub struct AppState {
+    pub pool: PgPool,
+    pub demo_mode: bool,
+    /// Sin centralita, la aplicación funciona igual pero sin teléfono.
+    pub voice: Option<Arc<Voice>>,
+}
+
+impl FromRef<AppState> for PgPool {
+    fn from_ref(state: &AppState) -> Self {
+        state.pool.clone()
+    }
+}
+
+#[utoipa::path(get, path = "/api/health", responses(
+    (status = OK, body = Health),
+    (status = SERVICE_UNAVAILABLE, body = Health),
+))]
+async fn health(State(pool): State<PgPool>) -> (StatusCode, Json<Health>) {
+    match sqlx::query("SELECT 1").execute(&pool).await {
+        Ok(_) => (StatusCode::OK, Json(Health { status: "ok" })),
+        Err(error) => {
+            tracing::warn!(?error, "la base de datos no responde");
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(Health {
+                    status: "database_unavailable",
+                }),
+            )
+        }
+    }
+}
+
+#[utoipa::path(get, path = "/api/demo/overview", responses(
+    (status = OK, body = Overview),
+    (status = INTERNAL_SERVER_ERROR, body = ErrorBody),
+))]
+async fn overview(State(pool): State<PgPool>) -> Result<Json<Overview>, AppError> {
+    let now = sqlx::query_scalar("SELECT now FROM demo_clock")
+        .fetch_one(&pool)
+        .await?;
+    let organizations = sqlx::query_as(
+        "SELECT o.id, o.name, o.timezone, o.default_locale,
+                COALESCE(array_agg(l.name ORDER BY l.id) FILTER (WHERE l.id IS NOT NULL), '{}') AS locations
+         FROM organizations o LEFT JOIN locations l ON l.organization_id = o.id
+         WHERE o.is_demo
+         GROUP BY o.id ORDER BY o.id",
+    )
+    .fetch_all(&pool)
+    .await?;
+    Ok(Json(Overview { now, organizations }))
+}
+
+#[utoipa::path(post, path = "/api/demo/clock/advance", request_body = AdvanceClock, responses(
+    (status = OK, body = ClockState),
+    (status = UNPROCESSABLE_ENTITY, body = ErrorBody),
+    (status = INTERNAL_SERVER_ERROR, body = ErrorBody),
+))]
+async fn advance_clock(
+    State(pool): State<PgPool>,
+    Json(body): Json<AdvanceClock>,
+) -> Result<Json<ClockState>, AppError> {
+    let step = clock::step(body.seconds)?;
+    let now = sqlx::query_scalar("UPDATE demo_clock SET now = now + $1 RETURNING now")
+        .bind(step)
+        .fetch_one(&pool)
+        .await?;
+    Ok(Json(ClockState { now }))
+}
+
+#[utoipa::path(post, path = "/api/demo/reset", responses(
+    (status = NO_CONTENT),
+    (status = INTERNAL_SERVER_ERROR, body = ErrorBody),
+))]
+async fn reset(State(pool): State<PgPool>) -> Result<StatusCode, AppError> {
+    seed::reset(&pool).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Serialize, ToSchema)]
+struct DemoPerson {
+    name: String,
+    email: String,
+    is_platform_admin: bool,
+    memberships: Vec<auth::Membership>,
+}
+
+#[derive(Serialize, ToSchema)]
+struct DemoPeople {
+    /// Contraseña pública de las personas inventadas; fuera del modo demo no sirve.
+    password: &'static str,
+    people: Vec<DemoPerson>,
+}
+
+#[utoipa::path(get, path = "/api/demo/people", responses(
+    (status = OK, body = DemoPeople),
+    (status = INTERNAL_SERVER_ERROR, body = ErrorBody),
+))]
+async fn demo_people(State(pool): State<PgPool>) -> Result<Json<DemoPeople>, AppError> {
+    let users: Vec<(Uuid, String, String, bool)> = sqlx::query_as(
+        "SELECT id, name, email, is_platform_admin FROM users WHERE is_demo ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await?;
+    let mut people = Vec::with_capacity(users.len());
+    for (id, name, email, is_platform_admin) in users {
+        people.push(DemoPerson {
+            name,
+            email,
+            is_platform_admin,
+            memberships: auth::memberships(&pool, id).await?,
+        });
+    }
+    Ok(Json(DemoPeople {
+        password: seed::PASSWORD,
+        people,
+    }))
+}
+
+fn api(demo_mode: bool) -> OpenApiRouter<AppState> {
+    let router = OpenApiRouter::with_openapi(ApiDoc::openapi())
+        .routes(routes!(health))
+        .routes(routes!(auth::login))
+        .routes(routes!(auth::logout))
+        .routes(routes!(auth::me))
+        .routes(routes!(records::contacts))
+        .routes(routes!(records::contact))
+        .routes(routes!(finance::campaigns))
+        .routes(routes!(finance::locations))
+        .routes(routes!(finance::ledger))
+        .routes(routes!(finance::import))
+        .routes(routes!(finance::offer))
+        .routes(routes!(finance::set_cost))
+        .routes(routes!(records::recording_audio))
+        .routes(routes!(records::recording_access))
+        .routes(routes!(records::platform_organizations))
+        .routes(routes!(call_log::calls))
+        .routes(routes!(call_log::call))
+        .routes(routes!(call_log::correct))
+        .routes(routes!(inbox::tasks))
+        .routes(routes!(inbox::task))
+        .routes(routes!(inbox::act))
+        .routes(routes!(voice::phone))
+        .routes(routes!(voice::voicemail));
+    if !demo_mode {
+        return router;
+    }
+    router
+        .routes(routes!(overview))
+        .routes(routes!(advance_clock))
+        .routes(routes!(reset))
+        .routes(routes!(demo_people))
+        .routes(routes!(call_log::simulate))
+        .routes(routes!(call_log::simulate_morning))
+        .routes(routes!(voice::demo_caller))
+}
+
+pub fn openapi_json() -> anyhow::Result<String> {
+    Ok(api(true).split_for_parts().1.to_pretty_json()?)
+}
+
+pub fn app(pool: PgPool, demo_mode: bool, voice: Option<Voice>, web_dir: &Path) -> Router {
+    // La página solo puede conectarse a esta aplicación y a su centralita.
+    let connect = voice.as_ref().map_or("", |voice| &voice.ws_url);
+    let policy = format!(
+        "default-src 'self'; connect-src 'self' {connect}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+    );
+    let policy =
+        HeaderValue::from_str(&policy).expect("la dirección de la centralita no es válida");
+    let (router, _) = api(demo_mode).split_for_parts();
+    let index = ServeFile::new(web_dir.join("index.html"));
+    let mut app = router
+        .route("/api/{*rest}", any(|| async { StatusCode::NOT_FOUND }))
+        // Nada de la API se guarda en el navegador: puede llevar datos de personas.
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-store"),
+        ))
+        .with_state(AppState {
+            pool,
+            demo_mode,
+            voice: voice.map(Arc::new),
+        })
+        .fallback_service(ServeDir::new(web_dir).fallback(index));
+    for (name, value) in SECURITY_HEADERS {
+        app = app.layer(SetResponseHeaderLayer::overriding(
+            HeaderName::from_static(name),
+            HeaderValue::from_static(value),
+        ));
+    }
+    app.layer(SetResponseHeaderLayer::overriding(
+        header::CONTENT_SECURITY_POLICY,
+        policy,
+    ))
+    .layer(TraceLayer::new_for_http())
+}

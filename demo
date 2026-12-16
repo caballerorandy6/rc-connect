@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Arranca, prueba o para la demo local. Uso: ./demo [start|test|stop|clean|types]
+set -euo pipefail
+cd "$(dirname "$0")"
+[ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
+export DATABASE_URL="${DATABASE_URL:-postgres://rc_connect:solo_local@127.0.0.1:55432/rc_connect}"
+
+docker info >/dev/null 2>&1 || { echo "Docker está apagado. Ábrelo y vuelve a intentarlo."; exit 1; }
+
+case "${1:-start}" in
+  start)
+    docker compose up --build --detach --wait
+    for _ in $(seq 1 30); do
+      curl -fsS http://127.0.0.1:4000/api/health >/dev/null 2>&1 && { echo "Demo lista: http://localhost:4000"; exit 0; }
+      sleep 1
+    done
+    echo "La demo no responde. Revisa: docker compose logs app"; exit 1 ;;
+  test)
+    docker compose up --detach --wait db
+    (cd server && cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked)
+    (cd web && pnpm install --frozen-lockfile && pnpm typecheck)
+    "$0" start
+    (cd web && pnpm test:e2e) ;;
+  types)
+    (cd server && cargo run --quiet -- openapi > ../web/openapi.json)
+    (cd web && pnpm types) ;;
+  stop)  docker compose stop ;;
+  clean) docker compose down --volumes ;;  # borra solo los datos inventados de esta demo
+  *) echo "Uso: ./demo [start|test|stop|clean|types]"; exit 2 ;;
+esac

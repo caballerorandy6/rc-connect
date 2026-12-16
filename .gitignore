@@ -1,0 +1,14 @@
+/server/target
+node_modules
+/web/dist
+test-results
+/web/playwright-report
+.env
+.env.*
+!.env.example
+.DS_Store
+
+# Modelo de voz: se descarga, pesa 350 MB.
+voice/sonidos/*.onnx
+voice/sonidos/*.bin
+voice/sonidos/original.wav

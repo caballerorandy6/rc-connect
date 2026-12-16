@@ -1,0 +1,250 @@
+import { execFileSync } from "node:child_process";
+import AxeBuilder from "@axe-core/playwright";
+import { type Browser, expect, type Page, test } from "@playwright/test";
+
+// La centralita es la misma para todas las pantallas: basta con probarla una vez.
+test.skip(({ viewport }) => (viewport?.width ?? 0) < 1000, "solo en ordenador");
+
+test.beforeEach(async ({ request }) => {
+  expect((await request.post("/api/demo/reset")).ok()).toBe(true);
+});
+
+/** macOS no da el micrófono al Chrome de las pruebas: cada persona emite su propio tono. */
+const fakeMicrophone = (hertz: number) => {
+  navigator.mediaDevices.getUserMedia = async () => {
+    const context = new AudioContext();
+    const tone = new OscillatorNode(context, { frequency: hertz });
+    const output = context.createMediaStreamDestination();
+    tone.connect(new GainNode(context, { gain: 0.3 })).connect(output);
+    tone.start();
+    return output.stream;
+  };
+};
+
+const PATIENT = 440;
+const LUCIA = 880;
+const MARCOS = 1320;
+const TOMAS = 1760;
+
+async function open(browser: Browser, hertz: number, path: string) {
+  const page = await (await browser.newContext()).newPage();
+  await page.addInitScript(fakeMicrophone, hertz);
+  await page.goto(path);
+  return page;
+}
+
+async function agent(browser: Browser, name: string, hertz: number) {
+  const page = await open(browser, hertz, "/");
+  await page.getByRole("button", { name }).click();
+  await expect(phone(page).getByText(/Teléfono listo/)).toBeVisible();
+  return page;
+}
+
+const phone = (page: Page) => page.getByRole("region", { name: "Teléfono", exact: true });
+
+/** El tono más fuerte que llega por la llamada; 0 si hay silencio. */
+const heard = (page: Page) =>
+  page.getByTestId("call-audio").evaluate(async (element: HTMLAudioElement) => {
+    if (!element.srcObject) return 0;
+    const context = new AudioContext();
+    await context.resume();
+    const source = context.createMediaStreamSource(element.srcObject as MediaStream);
+    const analyser = new AnalyserNode(context, { fftSize: 8192, smoothingTimeConstant: 0 });
+    // Chrome solo procesa lo que termina en la salida: se conecta, pero sin volumen.
+    source.connect(analyser).connect(new GainNode(context, { gain: 0 })).connect(context.destination);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    const bins = new Float32Array(analyser.frequencyBinCount);
+    analyser.getFloatFrequencyData(bins);
+    const loudest = Math.max(...bins);
+    const hertz = (bins.indexOf(loudest) * context.sampleRate) / analyser.fftSize;
+    await context.close();
+    return loudest < -60 ? 0 : Math.round(hertz / 20) * 20;
+  });
+
+const hears = (page: Page, hertz: number) => expect.poll(() => heard(page), { timeout: 15_000 }).toBe(hertz);
+
+const callClinic = async (page: Page) => {
+  await page.getByRole("button", { name: "Llamar a Clínica Jacaranda" }).click();
+};
+
+test("suenan dos puestos, contesta uno, cambia de pantalla y pasa la llamada", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const [patient, lucia, marcos] = await Promise.all([
+    open(browser, PATIENT, "/paciente"),
+    agent(browser, "Lucía Ferrer", LUCIA),
+    agent(browser, "Marcos Vidal", MARCOS),
+  ]);
+  // Elena no ha entrado: no se le puede llamar ni pasar nada.
+  await expect(phone(lucia).getByRole("button", { name: "Llamar a Elena Duarte (sin conexión)" })).toBeDisabled();
+  await expect(phone(lucia).getByRole("button", { name: "Llamar a Marcos Vidal", exact: true })).toBeEnabled();
+
+  await callClinic(patient);
+  for (const page of [lucia, marcos]) {
+    await expect(phone(page).getByText("Llama Ana Ejemplo")).toBeVisible();
+    await expect(phone(page).getByText("Marcó el 8001 Clínica Jacaranda")).toBeVisible();
+  }
+  expect((await new AxeBuilder({ page: lucia }).analyze()).violations).toEqual([]);
+
+  await phone(lucia).getByRole("button", { name: "Contestar" }).click();
+  await expect(phone(lucia).getByText("Hablando con Ana Ejemplo")).toBeVisible();
+  await expect(phone(marcos).getByText(/Teléfono listo/)).toBeVisible();
+  await Promise.all([hears(patient, LUCIA), hears(lucia, PATIENT)]);
+  await expect(phone(marcos).getByRole("button", { name: "Llamar a Lucía Ferrer (ocupado)" })).toBeDisabled();
+  await expect(phone(lucia).getByRole("button", { name: "Pasar a Elena Duarte (sin conexión)" })).toBeDisabled();
+
+  await lucia.getByRole("link", { name: "Control de la demo" }).click();
+  await expect(lucia.getByRole("heading", { level: 1, name: "Control de la demo" })).toBeVisible();
+  await hears(lucia, PATIENT);
+  await lucia.getByRole("link", { name: "RC Connect" }).click();
+
+  const mute = phone(lucia).getByRole("button", { name: "Silenciar" });
+  await mute.click();
+  await expect(mute).toHaveAttribute("aria-pressed", "true");
+  await hears(patient, 0);
+  await mute.click();
+  await hears(patient, LUCIA);
+  const hold = phone(lucia).getByRole("button", { name: "Poner en espera" });
+  await hold.click();
+  await expect(phone(lucia).getByText("Ana Ejemplo en espera")).toBeVisible();
+  await hears(patient, 0);
+  await hold.click();
+  await Promise.all([hears(patient, LUCIA), hears(lucia, PATIENT)]);
+
+  await phone(lucia).getByRole("button", { name: "Pasar a Marcos Vidal" }).click();
+  await expect(phone(marcos).getByText("Llama Ana Ejemplo")).toBeVisible();
+  // El número marcado al principio se conserva.
+  await expect(phone(marcos).getByText("Marcó el 8001 Clínica Jacaranda")).toBeVisible();
+  await expect(phone(lucia).getByText("Llamada pasada.")).toBeVisible();
+  await phone(marcos).getByRole("button", { name: "Contestar" }).click();
+  await Promise.all([hears(patient, MARCOS), hears(marcos, PATIENT)]);
+  await patient.getByRole("button", { name: "Colgar" }).click();
+  await expect(phone(marcos).getByText(/Teléfono listo/)).toBeVisible();
+
+  const calls = marcos.getByRole("region", { name: "Llamadas", exact: true }).getByRole("row");
+  await expect(calls).toHaveCount(2);
+  for (const text of ["Ana Ejemplo", "8001", "Contestada", "2"]) await expect(calls.nth(1)).toContainText(text);
+  await expect(marcos.getByText("No queda ninguna llamada por devolver.")).toBeVisible();
+});
+
+test("cada clínica recibe solo sus llamadas", async ({ browser }) => {
+  test.setTimeout(60_000);
+  const [patient, lucia] = await Promise.all([
+    open(browser, PATIENT, "/paciente"),
+    agent(browser, "Lucía Ferrer", LUCIA),
+  ]);
+  const warning = (clinic: string) => patient.getByText(`${clinic}: no hay nadie conectado`);
+  await expect(warning("Clínica Cedro")).toBeVisible();
+  await expect(warning("Clínica Jacaranda")).toBeHidden();
+  const tomas = await agent(browser, "Tomás Rey", TOMAS);
+  await expect(warning("Clínica Cedro")).toBeHidden();
+  await patient.getByRole("button", { name: "Llamar a Clínica Cedro" }).click();
+  await expect(phone(tomas).getByText("Marcó el 8002 Clínica Cedro")).toBeVisible();
+  await expect(phone(lucia).getByText(/Teléfono listo/)).toBeVisible();
+  await phone(tomas).getByRole("button", { name: "Contestar" }).click();
+  await Promise.all([hears(patient, TOMAS), hears(tomas, PATIENT)]);
+  await patient.getByRole("button", { name: "Colgar" }).click();
+
+  const calls = (page: Page) => page.getByRole("region", { name: "Llamadas", exact: true });
+  await expect(calls(tomas)).toContainText("Clínica Cedro");
+  await lucia.reload();
+  await expect(lucia.getByText("Todavía no hay llamadas.")).toBeVisible();
+});
+
+test("si nadie contesta, el mensaje de voz llega a la bandeja y se puede escuchar", async ({ browser }) => {
+  test.setTimeout(90_000);
+  const [patient, lucia] = await Promise.all([
+    open(browser, PATIENT, "/paciente"),
+    agent(browser, "Lucía Ferrer", LUCIA),
+  ]);
+  await callClinic(patient);
+  await expect(phone(lucia).getByText("Llama Ana Ejemplo")).toBeVisible();
+  await expect(patient.getByText("En llamada.")).toBeVisible({ timeout: 30_000 });
+  // Primero oye el aviso, que dura unos 17 segundos; después graba.
+  await expect.poll(() => heard(patient)).toBeGreaterThan(0);
+  await patient.waitForTimeout(22_000);
+  await patient.getByRole("button", { name: "Colgar" }).click();
+
+  const message = lucia.getByLabel("Mensaje de voz de Ana Ejemplo");
+  await expect(message).toBeVisible({ timeout: 5000 });
+  const seconds = await message.evaluate(async (element: HTMLAudioElement) => {
+    await element.play();
+    return element.duration;
+  });
+  expect(seconds).toBeGreaterThan(2);
+});
+
+test("las llamadas funcionan con la aplicación apagada y aparecen al volver", async ({ browser, request }) => {
+  test.setTimeout(120_000);
+  const compose = (...args: string[]) => execFileSync("docker", ["compose", ...args], { cwd: "..", stdio: "pipe" });
+  const [patient, lucia] = await Promise.all([
+    open(browser, PATIENT, "/paciente"),
+    agent(browser, "Lucía Ferrer", LUCIA),
+  ]);
+  compose("stop", "app");
+  try {
+    await callClinic(patient);
+    await phone(lucia).getByRole("button", { name: "Contestar" }).click();
+    await Promise.all([hears(patient, LUCIA), hears(lucia, PATIENT)]);
+    await phone(lucia).getByRole("button", { name: "Colgar" }).click();
+    await expect(patient.getByText("Listo para llamar.")).toBeVisible();
+  } finally {
+    compose("start", "app");
+  }
+  await expect.poll(async () => (await request.get("/api/health").catch(() => null))?.ok() ?? false, { timeout: 20_000 }).toBe(true);
+  await lucia.reload();
+  const calls = lucia.getByRole("region", { name: "Llamadas", exact: true }).getByRole("row");
+  await expect(async () => {
+    await lucia.reload();
+    await expect(calls).toHaveCount(2, { timeout: 1500 });
+  }).toPass({ timeout: 15_000 });
+  await expect(calls.nth(1)).toContainText("Contestada");
+});
+
+test("con dos pestañas suenan las dos, y cerrar la que habla no deja al paciente en silencio", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const [patient, first] = await Promise.all([
+    open(browser, PATIENT, "/paciente"),
+    agent(browser, "Lucía Ferrer", LUCIA),
+  ]);
+  const second = await first.context().newPage();
+  await second.addInitScript(fakeMicrophone, LUCIA);
+  // Playwright cuenta como pulsación cada consulta que hace a la página: se fija el estado de una recién abierta.
+  await second.addInitScript(() => {
+    Object.defineProperty(navigator, "userActivation", { value: { hasBeenActive: false } });
+  });
+  await second.goto("/");
+  await expect(phone(second).getByText(/Teléfono listo/)).toBeVisible();
+  // Nadie ha pulsado todavía en esta pestaña: el navegador no dejaría sonar el timbre.
+  const soundHint = phone(second).getByText(/para que pueda sonar el timbre/);
+  await expect(soundHint).toBeVisible();
+
+  await callClinic(patient);
+  for (const page of [first, second]) await expect(phone(page).getByText("Llama Ana Ejemplo")).toBeVisible();
+  await phone(second).getByRole("button", { name: "Contestar" }).click();
+  await expect(soundHint).toBeHidden();
+  await expect(phone(first).getByText(/Teléfono listo/)).toBeVisible();
+  await Promise.all([hears(patient, LUCIA), hears(second, PATIENT)]);
+
+  await second.close();
+  await expect(patient.getByText("Listo para llamar.")).toBeVisible({ timeout: 40_000 });
+  // La otra pestaña sigue recibiendo llamadas.
+  await callClinic(patient);
+  await expect(phone(first).getByText("Llama Ana Ejemplo")).toBeVisible();
+  await patient.getByRole("button", { name: "Colgar" }).click();
+  await expect(first.getByRole("button", { name: "Tomar la llamada de Ana Ejemplo" })).toBeVisible();
+});
+
+test("si la centralita se reinicia en plena llamada, el paciente queda en la bandeja", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const [patient, lucia] = await Promise.all([
+    open(browser, PATIENT, "/paciente"),
+    agent(browser, "Lucía Ferrer", LUCIA),
+  ]);
+  await callClinic(patient);
+  await expect(phone(lucia).getByText("Llama Ana Ejemplo")).toBeVisible();
+  // Como una caída de verdad: sin tiempo para anotar el final.
+  execFileSync("docker", ["compose", "kill", "centralita"], { cwd: "..", stdio: "pipe" });
+  execFileSync("docker", ["compose", "up", "--detach", "--wait", "centralita"], { cwd: "..", stdio: "pipe" });
+  await expect(lucia.getByRole("button", { name: "Tomar la llamada de Ana Ejemplo" })).toBeVisible({ timeout: 15_000 });
+  await expect(phone(lucia).getByText(/Teléfono listo/)).toBeVisible({ timeout: 15_000 });
+});

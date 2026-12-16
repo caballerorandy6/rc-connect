@@ -1,0 +1,19 @@
+pub mod access;
+pub mod auth;
+pub mod call_log;
+pub mod calls;
+pub mod clock;
+pub mod config;
+pub mod error;
+pub mod finance;
+pub mod inbox;
+pub mod money;
+pub mod records;
+pub mod routes;
+pub mod seed;
+pub mod simulator;
+pub mod tasks;
+pub mod voice;
+
+/// Migraciones incluidas en el programa.
+pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!();

@@ -1,0 +1,89 @@
+name: rc-connect
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: rc_connect
+      POSTGRES_PASSWORD: solo_local
+      POSTGRES_DB: rc_connect
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rc_connect -d rc_connect -h 127.0.0.1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  app:
+    build: .
+    init: true
+    environment:
+      DATABASE_URL: postgres://rc_connect:solo_local@db:5432/rc_connect
+      BIND_ADDR: 0.0.0.0:4000
+      DEMO_MODE: "true"
+      WEB_DIR: /app/web
+      RUST_LOG: info
+      VOICE_DIR: /voz
+      VOICE_WS_URL: ws://127.0.0.1:8090/ws
+      VOICE_TURN_URL: turn:127.0.0.1:3480?transport=udp
+      VOICE_PASSWORD: solo-demo-local
+    ports:
+      - "127.0.0.1:4000:4000"
+    volumes:
+      - eventos:/voz/eventos:ro
+      - mensajes:/voz/mensajes:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Va aparte a propósito: las llamadas siguen aunque se pare la aplicación.
+  centralita:
+    build: ./voice
+    # JsSIP descarta los mensajes si el nombre empieza por número, como los que genera Docker.
+    hostname: centralita
+    ports:
+      - "127.0.0.1:8090:8088"
+    volumes:
+      - eventos:/var/log/asterisk/cel-custom
+      - mensajes:/var/spool/asterisk/mensajes
+    networks:
+      voz:
+        ipv4_address: 172.28.6.10
+    healthcheck:
+      test: ["CMD-SHELL", "asterisk -rx 'pjsip show endpoints' | grep -q paciente"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # Docker cambia la dirección de origen del audio y Asterisk descartaría parte de las llamadas.
+  turn:
+    image: coturn/coturn:4.19.2-alpine
+    command:
+      - --listening-ip=172.28.6.11
+      - --relay-ip=172.28.6.11
+      - --realm=rc-connect.local
+      - --lt-cred-mech
+      - --user=demo:solo-demo-local
+      - --allowed-peer-ip=172.28.6.10
+      - --denied-peer-ip=0.0.0.0-255.255.255.255
+      - --no-tls
+      - --log-file=stdout
+    ports:
+      - "127.0.0.1:3480:3478/udp"
+    networks:
+      voz:
+        ipv4_address: 172.28.6.11
+
+volumes:
+  db:
+  eventos:
+  mensajes:
+
+networks:
+  voz:
+    ipam:
+      config:
+        - subnet: 172.28.6.0/24
