@@ -66,7 +66,7 @@ You also need Rust, Node 24, pnpm and Google Chrome.
 ./demo test
 ```
 
-This runs formatting, linting, 76 server tests, 28 component tests and 58 browser tests. They cover real audio between browsers, permissions across clinics, accessibility checks and a phone system restart in the middle of a call.
+This runs formatting, linting, 77 server tests, 35 component tests and 65 browser tests. They cover real audio between browsers, permissions across clinics, accessibility checks and a phone system restart in the middle of a call.
 
 Close other demo tabs first: the browser tests reset the data and expect nobody else on the phone.
 

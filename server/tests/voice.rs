@@ -168,6 +168,40 @@ async fn solo_tiene_telefono_quien_tiene_extension(pool: PgPool) {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[sqlx::test]
+async fn cada_companero_dice_si_es_de_mi_clinica_y_donde_trabaja(pool: PgPool) {
+    let Pbx { app, dir, .. } = pbx(&pool, "companeros").await;
+    let everyone = json!([
+        {"name": "Elena Duarte", "extension": "103", "near": false, "locations": []},
+        {"name": "Lucía Ferrer", "extension": "101", "near": true, "locations": ["Clínica Jacaranda"]},
+        {"name": "Marcos Vidal", "extension": "102", "near": true, "locations": ["Clínica Jacaranda", "Clínica Magnolia"]},
+        {"name": "Tomás Rey", "extension": "104", "near": false, "locations": ["Clínica Cedro", "Clínica Laurel"]},
+    ]);
+    // Elena trabaja para toda la red: no tiene una clínica propia.
+    for (name, me, near) in [
+        ("lucia", "101", vec!["102"]),
+        ("marcos", "102", vec!["101"]),
+        ("tomas", "104", vec![]),
+        ("elena", "103", vec![]),
+    ] {
+        let cookie = login(&app, name).await;
+        let (_, body) = get(&app, &cookie, "/api/phone").await;
+        let expected: Vec<Value> = everyone
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|person| person["extension"] != me)
+            .map(|person| {
+                let mut person = person.clone();
+                person["near"] = json!(near.contains(&person["extension"].as_str().unwrap()));
+                person
+            })
+            .collect();
+        assert_eq!(body["phone"]["colleagues"], json!(expected), "{name}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// Un paso con el número de quien llama escrito tal cual.
 fn step(call: &str, second: u32, step: &str, caller: &str) -> String {
     let at = 1_797_440_500 + second;

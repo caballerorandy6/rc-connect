@@ -1528,14 +1528,27 @@
         "type": "object",
         "required": [
           "name",
-          "extension"
+          "extension",
+          "near",
+          "locations"
         ],
         "properties": {
           "extension": {
             "type": "string"
           },
+          "locations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Sus clínicas. Vacío si trabaja para toda la empresa."
+          },
           "name": {
             "type": "string"
+          },
+          "near": {
+            "type": "boolean",
+            "description": "Comparte alguna clínica con quien pregunta."
           }
         }
       },

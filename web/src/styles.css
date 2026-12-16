@@ -564,6 +564,69 @@ main {
   font-weight: 400;
 }
 
+.colleague.search::before {
+  content: none;
+}
+
+.colleague.search[aria-expanded="true"] {
+  background: var(--quiet-strong);
+}
+
+.directory {
+  position: relative;
+  z-index: 3;
+}
+
+/* Flota sobre la página: abrirlo no mueve nada. */
+.picker {
+  --focus: var(--ink);
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  inset-inline-start: 0;
+  display: grid;
+  gap: 0.75rem;
+  width: min(22rem, calc(100vw - 2rem));
+  padding: 1rem;
+  border-radius: var(--radius);
+  outline: 0;
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: 0 0.5rem 1.5rem rgb(18 19 22 / 28%);
+}
+
+.picker input::-webkit-search-cancel-button {
+  filter: grayscale(1) brightness(0.5);
+}
+
+.found {
+  display: grid;
+  gap: 0.75rem;
+  max-height: min(22rem, calc(100dvh - 18rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.found:empty,
+.picker [role="status"]:empty {
+  display: none;
+}
+
+.found p {
+  padding-bottom: 0.25rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.found .colleague {
+  width: 100%;
+  background: none;
+  text-align: start;
+}
+
+.found .colleague:hover:enabled {
+  background: var(--quiet);
+}
+
 /* ---------- Botones y formularios ---------- */
 
 .actions {
@@ -675,8 +738,8 @@ textarea:hover {
 }
 
 textarea {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
   font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .help {
@@ -1163,10 +1226,38 @@ article ul {
   }
 }
 
-@media (max-height: 45rem) {
+/* Ventana baja: la cuenta y la demo siguen a la vista; si no caben las secciones, se desliza su lista. */
+@media (min-width: 52.01rem) and (max-height: 52rem) {
+  .app:not(.outside) .head {
+    max-height: calc(100dvh - 15.5rem);
+    overflow-y: auto;
+  }
+
+  .person {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 0 0.5rem;
+  }
+
+  .person .action.quiet {
+    width: auto;
+    margin-top: 0;
+  }
+
+  .person [role="alert"] {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-height: 28rem) {
   .head,
   .foot {
     position: static;
+  }
+
+  .app:not(.outside) .head {
+    max-height: none;
   }
 }
 

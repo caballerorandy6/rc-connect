@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import { ColleagueButton } from "./Phone";
+import { ColleagueButton } from "./ColleagueButton";
 
 const props = { name: "Elena Duarte", verb: "Pasar a", locale: "es" as const };
 

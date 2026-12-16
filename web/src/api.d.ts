@@ -599,7 +599,11 @@ export interface components {
         };
         Colleague: {
             extension: string;
+            /** @description Sus clínicas. Vacío si trabaja para toda la empresa. */
+            locations: string[];
             name: string;
+            /** @description Comparte alguna clínica con quien pregunta. */
+            near: boolean;
         };
         Contact: {
             campaign?: string | null;

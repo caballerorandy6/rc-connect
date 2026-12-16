@@ -366,6 +366,10 @@ impl PhoneAccount {
 pub struct Colleague {
     name: String,
     extension: String,
+    /// Comparte alguna clínica con quien pregunta.
+    near: bool,
+    /// Sus clínicas. Vacío si trabaja para toda la empresa.
+    locations: Vec<String>,
 }
 
 /// A qué clínica pertenece cada número.
@@ -406,10 +410,17 @@ pub async fn phone(
         return Ok(Json(MyPhone { phone: None }));
     };
     let colleagues = sqlx::query_as(
-        "SELECT DISTINCT u.name, u.extension FROM users u
+        "SELECT u.name, u.extension,
+                COALESCE(bool_or(m.location_id IN (
+                    SELECT location_id FROM memberships WHERE user_id = $1 AND location_id IS NOT NULL
+                )), false) AS near,
+                COALESCE(array_agg(DISTINCT l.name) FILTER (WHERE l.id IS NOT NULL), '{}') AS locations
+         FROM users u
          JOIN memberships m ON m.user_id = u.id
+         LEFT JOIN locations l ON l.id = m.location_id
          WHERE u.extension IS NOT NULL AND u.id <> $1
            AND m.organization_id IN (SELECT organization_id FROM memberships WHERE user_id = $1)
+         GROUP BY u.id
          ORDER BY u.name",
     )
     .bind(user.id)

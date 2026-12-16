@@ -9,6 +9,7 @@ const PATHS = {
   recordingLog: "M5 14v-2a7 7 0 0 1 14 0v2M5 14h3v5H5zM16 14h3v5h-3z",
   organizations: "M5 20V5h9v15M14 10h5v10M3 20h18M8 9h3M8 13h3",
   phone: "M6 4h3l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v3a2 2 0 0 1-2 2A14 14 0 0 1 4 6a2 2 0 0 1 2-2Z",
+  search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM16 16l4 4",
   clock: "M12 8v4l3 2M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z",
 };
 

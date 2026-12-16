@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type Schemas } from "./client";
+import { ColleagueButton } from "./ColleagueButton";
+import { Directory } from "./Directory";
 import { type Locale, messages } from "./i18n";
 import { Icon } from "./Icon";
 import { phoneText } from "./phoneText";
 import { Tabs } from "./Tabs";
-import { type Presence, usePhone } from "./usePhone";
+import { usePhone } from "./usePhone";
 
 const RETRY_MS = 5000;
 
@@ -89,6 +91,8 @@ function PhoneBar({ phone, locale, onCallEnd, onCallChange }: PhoneBarProps) {
 
   // Mismo sitio para llamar a alguien y para pasarle una llamada. Solo se pasan las de fuera.
   const team = !call ? line.online : call.active && call.dialed !== null;
+  const verb = call ? t.passTo : t.callTeam;
+  const reach = (extension: string) => (call ? line.transfer(extension) : line.dial(extension));
   const mood = !call ? "idle" : ringing ? "ringing" : call.held ? "held" : "talking";
 
   return (
@@ -128,44 +132,23 @@ function PhoneBar({ phone, locale, onCallEnd, onCallChange }: PhoneBarProps) {
       </div>
       {team && phone.colleagues.length > 0 && (
         <div className="team">
-          <span aria-hidden="true">{call ? t.passTo : t.callTeam}</span>
-          {phone.colleagues.map(({ name, extension }) => (
+          <span aria-hidden="true">{verb}</span>
+          {phone.colleagues.filter(({ near }) => near).map(({ name, extension }) => (
             <ColleagueButton
               key={extension}
               name={name}
-              verb={call ? t.passTo : t.callTeam}
+              verb={verb}
               presence={line.presence[extension]}
               locale={locale}
-              onClick={() => (call ? line.transfer(extension) : line.dial(extension))}
+              onClick={() => reach(extension)}
             />
           ))}
+          {phone.colleagues.some(({ near }) => !near) && (
+            <Directory colleagues={phone.colleagues} verb={verb} presence={line.presence} locale={locale} onPick={reach} />
+          )}
         </div>
       )}
     </section>
-  );
-}
-
-interface ColleagueButtonProps {
-  name: string;
-  /** Qué hace el botón. Se ve al principio de la fila; aquí solo se oye. */
-  verb: string;
-  /** Sin dato todavía, se deja intentar. */
-  presence: Presence | undefined;
-  locale: Locale;
-  onClick: () => void;
-}
-
-export function ColleagueButton({ name, verb, presence = "free", locale, onClick }: ColleagueButtonProps) {
-  const state = presence === "free" ? null : messages[locale].presence[presence];
-  return (
-    <button
-      type="button"
-      className={`colleague ${presence}`}
-      disabled={state !== null}
-      onClick={onClick}
-    >
-      <span className="heard">{verb}</span> {name} {state && <small>({state})</small>}
-    </button>
   );
 }
 

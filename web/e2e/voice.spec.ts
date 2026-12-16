@@ -75,8 +75,11 @@ test("suenan dos puestos, contesta uno, cambia de pantalla y pasa la llamada", a
     agent(browser, "Lucía Ferrer", LUCIA),
     agent(browser, "Marcos Vidal", MARCOS),
   ]);
-  // Elena no ha entrado: no se le puede llamar ni pasar nada.
+  // Elena no es de su clínica y no ha entrado: está en «Otra clínica» y no se le puede llamar ni pasar nada.
+  const other = phone(lucia).getByRole("button", { name: "Otra clínica" });
+  await other.click();
   await expect(phone(lucia).getByRole("button", { name: "Llamar a Elena Duarte (sin conexión)" })).toBeDisabled();
+  await other.click();
   await expect(phone(lucia).getByRole("button", { name: "Llamar a Marcos Vidal", exact: true })).toBeEnabled();
 
   await callClinic(patient);
@@ -91,7 +94,9 @@ test("suenan dos puestos, contesta uno, cambia de pantalla y pasa la llamada", a
   await expect(phone(marcos).getByText(/Teléfono listo/)).toBeVisible();
   await Promise.all([hears(patient, LUCIA), hears(lucia, PATIENT)]);
   await expect(phone(marcos).getByRole("button", { name: "Llamar a Lucía Ferrer (ocupado)" })).toBeDisabled();
+  await other.click();
   await expect(phone(lucia).getByRole("button", { name: "Pasar a Elena Duarte (sin conexión)" })).toBeDisabled();
+  await lucia.keyboard.press("Escape");
 
   await lucia.getByRole("link", { name: "Control de la demo" }).click();
   await expect(lucia.getByRole("heading", { level: 1, name: "Control de la demo" })).toBeVisible();
@@ -151,6 +156,24 @@ test("cada clínica recibe solo sus llamadas", async ({ browser }) => {
   await expect(calls(tomas)).toContainText("Clínica Cedro");
   await goTo(lucia, "Llamadas");
   await expect(lucia.getByText("Todavía no hay llamadas.")).toBeVisible();
+});
+
+test("una llamada se pasa a otra clínica con el buscador", async ({ browser }) => {
+  test.setTimeout(60_000);
+  const [patient, lucia, tomas] = await Promise.all([
+    open(browser, PATIENT, "/paciente"),
+    agent(browser, "Lucía Ferrer", LUCIA),
+    agent(browser, "Tomás Rey", TOMAS),
+  ]);
+  await callClinic(patient);
+  await phone(lucia).getByRole("button", { name: "Contestar" }).click();
+  await phone(lucia).getByRole("button", { name: "Otra clínica" }).click();
+  await lucia.keyboard.type("cedro");
+  await phone(lucia).getByRole("button", { name: "Pasar a Tomás Rey", exact: true }).click();
+  await expect(phone(tomas).getByText("Marcó el 8001 Clínica Jacaranda")).toBeVisible();
+  await phone(tomas).getByRole("button", { name: "Contestar" }).click();
+  await Promise.all([hears(patient, TOMAS), hears(tomas, PATIENT)]);
+  await patient.getByRole("button", { name: "Colgar" }).click();
 });
 
 test("si nadie contesta, el mensaje de voz llega a la bandeja y se puede escuchar", async ({ browser }) => {

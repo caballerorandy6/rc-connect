@@ -37,3 +37,12 @@ export const task = (changes: Partial<Schemas["Task"]> = {}): Schemas["Task"] =>
   has_voicemail: false,
   ...changes,
 });
+
+let extensions = 200;
+
+export const colleague = (name: string, locations: string[], near = false): Schemas["Colleague"] => ({
+  name,
+  extension: String(extensions++),
+  locations,
+  near,
+});
