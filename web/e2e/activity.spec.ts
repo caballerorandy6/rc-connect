@@ -57,6 +57,8 @@ test("desde un contacto se abre su actividad, y al salir se olvida el filtro", a
   await checkPage(page);
   await goTo(page, "Llamadas");
   await goTo(page, "Actividad");
+  await expect(page.getByText("Elena Duarte consultó la lista de contactos")).toBeVisible();
+  await expect(page.getByText("Elena Duarte consultó la lista de llamadas")).toBeVisible();
   await expect(search).toHaveValue("");
 });
 

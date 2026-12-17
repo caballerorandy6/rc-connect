@@ -225,6 +225,7 @@ fn api(demo_mode: bool) -> OpenApiRouter<AppState> {
         .routes(routes!(auth::me))
         .routes(routes!(records::contacts))
         .routes(routes!(records::contact))
+        .routes(routes!(records::caller))
         .routes(routes!(finance::campaigns))
         .routes(routes!(finance::locations))
         .routes(routes!(finance::ledger))

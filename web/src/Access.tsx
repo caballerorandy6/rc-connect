@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Activity } from "./Activity";
 import { CallPath } from "./CallPath";
 import { api, type Schemas } from "./client";
@@ -140,32 +140,40 @@ interface Data {
   organizations?: Schemas["PlatformOrganization"][];
 }
 
-/** Pide solo lo que corresponde al rol. Quien decide de verdad es el servidor. */
-async function loadData(me: Me): Promise<Data> {
-  const roles = new Set(me.memberships.map(({ role }) => role));
-  const ask = async <T,>(wanted: boolean, request: () => Promise<{ data?: T }>) => {
-    if (!wanted) return undefined;
+/** Lo que enseña cada sección. Las demás piden lo suyo por su cuenta. */
+const NEEDS: Partial<Record<Section, (keyof Data)[]>> = {
+  calls: ["calls"],
+  contacts: ["contacts"],
+  results: ["campaigns", "places"],
+  ledger: ["ledger"],
+  offer: ["offers"],
+  organizations: ["organizations"],
+};
+
+/** Pide solo lo de esa sección: así nadie recibe contactos que no está mirando. */
+async function loadData(section: Section | undefined): Promise<Data> {
+  const needs = (section && NEEDS[section]) ?? [];
+  const ask = async <T,>(key: keyof Data, request: () => Promise<{ data?: T }>) => {
+    if (!needs.includes(key)) return {};
     const { data } = await request();
     if (!data) throw new Error("respuesta sin datos");
-    return data;
+    return { [key]: data };
   };
-  const owner = roles.has("owner");
-  const identity = owner || roles.has("supervisor") || roles.has("reception");
-  const results = owner || roles.has("marketing");
-  const [calls, contacts, campaigns, places, ledger, offers, organizations] = await Promise.all([
-    ask(identity, () => api.GET("/api/calls")),
-    ask(identity, () => api.GET("/api/contacts")),
-    ask(results, () => api.GET("/api/campaigns")),
-    ask(results, () => api.GET("/api/locations")),
-    ask(owner, () => api.GET("/api/ledger")),
-    ask(owner, () => api.GET("/api/offer")),
-    ask(me.is_platform_admin, () => api.GET("/api/platform/organizations")),
+  const parts: Data[] = await Promise.all([
+    ask("calls", () => api.GET("/api/calls")),
+    ask("contacts", () => api.GET("/api/contacts")),
+    ask("campaigns", () => api.GET("/api/campaigns")),
+    ask("places", () => api.GET("/api/locations")),
+    ask("ledger", () => api.GET("/api/ledger")),
+    ask("offers", () => api.GET("/api/offer")),
+    ask("organizations", () => api.GET("/api/platform/organizations")),
   ]);
-  return { calls, contacts, campaigns, places, ledger, offers, organizations };
+  return Object.assign({}, ...parts);
 }
 
 function Workspace({ me, locale, section, tasks, callsEnded, navigate }: WorkspaceProps & { me: Me }) {
-  const [data, setData] = useState<Data | null>(null);
+  const [data, setData] = useState<Data>({});
+  const current = useRef(section);
   const [failed, setFailed] = useState(false);
   const [actionFailed, setActionFailed] = useState(false);
   // Campaña cuyos movimientos se miran; null es el origen desconocido.
@@ -184,14 +192,17 @@ function Workspace({ me, locale, section, tasks, callsEnded, navigate }: Workspa
   const load = useCallback(async () => {
     setFailed(false);
     try {
-      setData(await loadData(me));
+      const fresh = await loadData(section);
+      setData((before) => ({ ...before, ...fresh }));
     } catch {
-      setFailed(true);
+      // Si ya se mira otra sección, este fallo no es suyo.
+      if (current.current === section) setFailed(true);
     }
-  }, [me]);
+  }, [section]);
 
   // Cada sección se abre con datos recientes; mientras llegan, se ven los anteriores.
   useEffect(() => {
+    current.current = section;
     void load();
     setActionFailed(false);
     setOpenCall(null);
@@ -215,10 +226,10 @@ function Workspace({ me, locale, section, tasks, callsEnded, navigate }: Workspa
     }
   }
 
-  const someRecorded = data?.calls?.some((row) => row.recorded);
-  const someAnswered = data?.calls?.some((row) => row.answered_by.length > 0);
+  const someRecorded = data.calls?.some((row) => row.recorded);
+  const someAnswered = data.calls?.some((row) => row.answered_by.length > 0);
   // Si todos son de la misma, repetirla en cada fila no dice nada.
-  const severalClinics = new Set(data?.contacts?.map(({ location }) => location)).size > 1;
+  const severalClinics = new Set(data.contacts?.map(({ location }) => location)).size > 1;
 
   const owner = me.memberships.some(({ role }) => role === "owner");
   const seesActivity = owner || me.memberships.some(({ role }) => role === "supervisor");
@@ -233,7 +244,7 @@ function Workspace({ me, locale, section, tasks, callsEnded, navigate }: Workspa
   if (section === "activity") {
     return <Activity locale={locale} patient={patient} seesAll={owner} callsEnded={callsEnded} />;
   }
-  if (!data) {
+  if (section && NEEDS[section]?.some((key) => !data[key])) {
     return failed ? (
       <Failure text={t.accessError} retry={t.retry} onRetry={load} />
     ) : (
@@ -262,18 +273,18 @@ function Workspace({ me, locale, section, tasks, callsEnded, navigate }: Workspa
           places={data.places}
           locale={locale}
           onOpen={
-            data.ledger &&
-            ((campaign) => {
-              navigate(SECTIONS.ledger);
-              setChosen({ campaign });
-            })
+            owner
+              ? (campaign) => {
+                  navigate(SECTIONS.ledger);
+                  setChosen({ campaign });
+                }
+              : undefined
           }
         />
       )}
       {section === "ledger" && data.ledger && (
         <Ledger
           entries={data.ledger}
-          contacts={data.contacts ?? []}
           chosen={chosen}
           locale={locale}
           onShowAll={() => setChosen(null)}

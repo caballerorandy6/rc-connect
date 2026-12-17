@@ -35,6 +35,10 @@ export function tellActivity(entry: Schemas["ActivityEntry"], locale: Locale): s
       return t.did.opened(who);
     case "sign_in":
       return t.did.entered(who);
+    case "rejected":
+      return t.did.rejected(who);
+    case "list":
+      return t.did.listed(who, t.did.lists[entry.list]);
     case "cost":
       return t.did.changedCost(who);
     case "import":

@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use crate::{
     access::{Permission, Scope, manages},
+    audit,
     auth::CurrentUser,
     calls::{Event, EventKind, Outcome, Summary, summarize},
     clock,
@@ -173,7 +174,11 @@ pub async fn calls(
     State(pool): State<PgPool>,
     user: CurrentUser,
 ) -> Result<Json<Vec<Call>>, AppError> {
-    Ok(Json(find_calls(&pool, &user, None).await?))
+    let found = find_calls(&pool, &user, None).await?;
+    let organizations = user.scope(Permission::SeeContacts)?.organizations;
+    let mut connection = pool.acquire().await?;
+    audit::listed(&mut connection, user.id, &organizations, audit::List::Calls).await?;
+    Ok(Json(found))
 }
 
 #[derive(Serialize, ToSchema)]

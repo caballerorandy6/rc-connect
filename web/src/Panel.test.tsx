@@ -37,7 +37,7 @@ test("lo que no se sabe se dice, no se convierte en cero", async () => {
 });
 
 test("los movimientos se filtran por campaña, también los de origen desconocido", () => {
-  const props = { entries: [entry(1, "Google Ads"), entry(2, null)], contacts: [], locale: "es" as const, onShowAll: () => {}, onChange: async () => {} };
+  const props = { entries: [entry(1, "Google Ads"), entry(2, null)], locale: "es" as const, onShowAll: () => {}, onChange: async () => {} };
   const { rerender } = render(<Ledger {...props} chosen={null} />);
   expect(screen.getAllByRole("row")).toHaveLength(3);
   expect(screen.queryByRole("button", { name: "Ver todos" })).toBeNull();
@@ -58,4 +58,17 @@ test("una cuota vacía se guarda como desconocida y los importes van en centavos
   await user.click(screen.getByRole("button", { name: "Guardar cuota" }));
   await waitFor(() => expect(screen.getByText("Cuota guardada.")).toBeTruthy());
   expect(sent[0]!.body).toEqual({ current_cents: null, proposed_cents: 1999 });
+});
+
+test("el ejemplo pide los contactos solo al pulsarlo, y avisa si no llegan", async () => {
+  const sent = fakeServer({ "GET /api/contacts": { status: 500 } });
+  render(<Ledger entries={[]} chosen={null} locale="es" onShowAll={() => {}} onChange={async () => {}} />);
+  expect(sent).toEqual([]);
+  await userEvent.click(screen.getByRole("button", { name: "Poner un ejemplo" }));
+  await waitFor(() => expect(screen.getByRole("alert").textContent).not.toBe(""));
+  const contact = { id: "c", name: "Ana", phone: "+17135550100", notes: "", location: "Centro", campaign: "Google Ads" };
+  fakeServer({ "GET /api/contacts": { body: [contact] } });
+  await userEvent.click(screen.getByRole("button", { name: "Poner un ejemplo" }));
+  await waitFor(() => expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toContain("+17135550100"));
+  expect(screen.getByRole("alert").textContent).toBe("");
 });

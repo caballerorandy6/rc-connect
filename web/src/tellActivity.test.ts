@@ -20,6 +20,9 @@ test("cada anotación es una frase con quién y qué", () => {
     "Marcos Vidal corrigió el resultado a «perdida»: Se cortó",
   );
   expect(tell({ kind: "view" })).toBe("Marcos Vidal vio la ficha");
+  expect(tell({ kind: "rejected" })).toBe("Contraseña incorrecta en la cuenta de Marcos Vidal");
+  expect(tell({ kind: "list", list: "contacts" })).toBe("Marcos Vidal consultó la lista de contactos");
+  expect(tell({ kind: "list", list: "calls" }, "Marcos Vidal", "en")).toBe("Marcos Vidal viewed the call list");
   expect(tell({ kind: "cost" })).toBe("Marcos Vidal cambió la cuota de la clínica");
   expect(tell({ kind: "import", added: 1 })).toBe("Marcos Vidal importó 1 movimiento");
   expect(tell({ kind: "import", added: 3 }, "Marcos Vidal", "en")).toBe("Marcos Vidal imported 3 entries");

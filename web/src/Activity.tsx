@@ -6,11 +6,11 @@ import { tellActivity } from "./tellActivity";
 
 type Kind = Schemas["What"]["kind"];
 
-const KINDS: Kind[] = ["call", "task", "correction", "message", "view", "settings", "listen", "sign_in", "cost", "import"];
+const KINDS: Kind[] = ["call", "task", "correction", "message", "view", "settings", "listen", "list", "sign_in", "rejected", "cost", "import"];
 /** Solo lo ve dirección. */
-const PRIVATE: Kind[] = ["listen", "sign_in", "cost", "import"];
+const PRIVATE: Kind[] = ["listen", "list", "sign_in", "rejected", "cost", "import"];
 /** Lo que no va de ningún paciente. */
-const IMPERSONAL: Kind[] = ["settings", "sign_in", "cost", "import"];
+const IMPERSONAL: Kind[] = ["settings", "list", "sign_in", "rejected", "cost", "import"];
 const TYPING_MS = 300;
 // La centralita tarda un instante en anotar el final.
 const SETTLE_MS = 1500;

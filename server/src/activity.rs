@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::{
     access::{Permission, Scope},
+    audit::List,
     auth::CurrentUser,
     calls::Outcome,
     error::{AppError, ErrorBody},
@@ -33,6 +34,8 @@ pub enum ActivityKind {
     Settings,
     View,
     SignIn,
+    Rejected,
+    List,
     Cost,
     Import,
 }
@@ -68,6 +71,12 @@ pub enum What {
     /// Vio la ficha o la conversación de un paciente.
     View,
     SignIn,
+    /// Contraseña incorrecta en la cuenta de esa persona: no se sabe quién la escribió.
+    Rejected,
+    /// Consultó una lista entera.
+    List {
+        list: List,
+    },
     /// Cambió la cuota de una clínica.
     Cost,
     /// Importó movimientos.
@@ -177,7 +186,7 @@ pub async fn activity(
              SELECT 1 FROM unnest($1::uuid[], $2::uuid[]) AS s (organization_id, location_id)
              WHERE s.organization_id = COALESCE(l.organization_id, x.organization_id)
                AND (s.location_id IS NULL OR s.location_id = l.id))
-           AND (x.what ->> 'kind' NOT IN ('listen', 'sign_in', 'cost', 'import') OR EXISTS (
+           AND (x.what ->> 'kind' NOT IN ('listen', 'sign_in', 'rejected', 'list', 'cost', 'import') OR EXISTS (
              SELECT 1 FROM unnest($3::uuid[], $4::uuid[]) AS s (organization_id, location_id)
              WHERE s.organization_id = COALESCE(l.organization_id, x.organization_id)
                AND (s.location_id IS NULL OR s.location_id = l.id)))

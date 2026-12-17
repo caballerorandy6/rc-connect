@@ -152,6 +152,7 @@ pub async fn login(
     .bind(state.demo_mode)
     .fetch_optional(&state.pool)
     .await?;
+    let known = user.as_ref().map(|(id, _)| *id);
     // Argon2 es lento a propósito: se hace aparte para no frenar al resto.
     let user_id = tokio::task::spawn_blocking(move || match user {
         Some((id, hash)) => password_matches(&body.password, &hash).then_some(id),
@@ -163,6 +164,7 @@ pub async fn login(
     .await
     .map_err(anyhow::Error::from)?;
     let Some(user_id) = user_id else {
+        audit::rejected(&mut *state.pool.acquire().await?, known).await?;
         tracing::warn!("entrada rechazada");
         return Err(AppError::BadCredentials);
     };

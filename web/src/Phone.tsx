@@ -63,10 +63,9 @@ function PhoneBar({ phone, locale, onCallEnd, onCallChange }: PhoneBarProps) {
     const colleague = phone.colleagues.find(({ extension }) => extension === peer);
     if (colleague) return setCaller(colleague.name);
     let current = true;
-    api.GET("/api/contacts").then(
+    api.POST("/api/caller", { body: { phone: peer } }).then(
       ({ data }) => {
-        const matches = data?.filter((contact) => contact.phone === peer) ?? [];
-        if (current && matches.length === 1) setCaller(matches[0]!.name);
+        if (current && data?.name) setCaller(data.name);
       },
       () => {},
     );

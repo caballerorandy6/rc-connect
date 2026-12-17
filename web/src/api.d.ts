@@ -20,6 +20,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/caller": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Quién llama. El teléfono va en el cuerpo para que no quede escrito en ninguna dirección. */
+        post: operations["caller"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/calls": {
         parameters: {
             query?: never;
@@ -705,6 +722,13 @@ export interface components {
             campaign?: string | null;
             events: components["schemas"]["Event"][];
         };
+        Caller: {
+            /** @description Vacío si nadie tiene ese teléfono, o lo comparten varios contactos. */
+            name?: string | null;
+        };
+        CallerPhone: {
+            phone: string;
+        };
         Campaign: {
             /** Format: int64 */
             calls: number;
@@ -946,6 +970,8 @@ export interface components {
             location: string;
             number: string;
         };
+        /** @enum {string} */
+        List: "contacts" | "calls";
         LocationResult: {
             /** Format: int64 */
             calls: number;
@@ -1259,6 +1285,13 @@ export interface components {
             kind: "sign_in";
         } | {
             /** @enum {string} */
+            kind: "rejected";
+        } | {
+            /** @enum {string} */
+            kind: "list";
+            list: components["schemas"]["List"];
+        } | {
+            /** @enum {string} */
             kind: "cost";
         } | {
             /** Format: int32 */
@@ -1278,7 +1311,7 @@ export interface operations {
     activity: {
         parameters: {
             query?: {
-                kind?: "call" | "task" | "correction" | "message" | "listen" | "settings" | "view" | "sign_in" | "cost" | "import";
+                kind?: "call" | "task" | "correction" | "message" | "listen" | "settings" | "view" | "sign_in" | "rejected" | "list" | "cost" | "import";
                 location?: string;
                 person?: string;
                 /** @description Parte del nombre del paciente. */
@@ -1296,6 +1329,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Activity"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    caller: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CallerPhone"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Caller"];
                 };
             };
             401: {

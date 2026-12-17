@@ -6,7 +6,7 @@ use axum::{
     http::header,
     response::IntoResponse,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -70,7 +70,58 @@ pub async fn contacts(
     State(pool): State<PgPool>,
     user: CurrentUser,
 ) -> Result<Json<Vec<Contact>>, AppError> {
-    Ok(Json(find_contacts(&pool, &user, None).await?))
+    let found = find_contacts(&pool, &user, None).await?;
+    let organizations = user.scope(Permission::SeeContacts)?.organizations;
+    let mut connection = pool.acquire().await?;
+    audit::listed(
+        &mut connection,
+        user.id,
+        &organizations,
+        audit::List::Contacts,
+    )
+    .await?;
+    Ok(Json(found))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct CallerPhone {
+    #[schema(max_length = 32)]
+    phone: String,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct Caller {
+    /// Vacío si nadie tiene ese teléfono, o lo comparten varios contactos.
+    name: Option<String>,
+}
+
+/// Quién llama. El teléfono va en el cuerpo para que no quede escrito en ninguna dirección.
+#[utoipa::path(post, path = "/api/caller", request_body = CallerPhone, responses(
+    (status = OK, body = Caller),
+    (status = UNAUTHORIZED, body = ErrorBody),
+    (status = FORBIDDEN, body = ErrorBody),
+))]
+pub async fn caller(
+    State(pool): State<PgPool>,
+    user: CurrentUser,
+    Json(body): Json<CallerPhone>,
+) -> Result<Json<Caller>, AppError> {
+    let scope = user.scope(Permission::SeeContacts)?;
+    let mut names: Vec<String> = sqlx::query_scalar(
+        "SELECT c.name FROM contacts c
+         WHERE c.phone = $3 AND EXISTS (
+             SELECT 1 FROM unnest($1::uuid[], $2::uuid[]) AS s (organization_id, location_id)
+             WHERE s.organization_id = c.organization_id
+               AND (s.location_id IS NULL OR s.location_id = c.location_id))
+         LIMIT 2",
+    )
+    .bind(scope.organizations)
+    .bind(scope.locations)
+    .bind(body.phone)
+    .fetch_all(&pool)
+    .await?;
+    let name = names.pop().filter(|_| names.is_empty());
+    Ok(Json(Caller { name }))
 }
 
 #[utoipa::path(get, path = "/api/contacts/{id}", params(("id" = Uuid, Path)), responses(

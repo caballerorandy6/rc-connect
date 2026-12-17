@@ -274,12 +274,13 @@ async fn quedan_anotadas_las_entradas_las_fichas_y_el_dinero(pool: PgPool) {
     assert_eq!(count("sign_in", "Elena Duarte"), 1);
     assert_eq!(count("sign_in", "Marcos Vidal"), 0);
     assert_eq!(count("cost", "Elena Duarte"), 1);
-    assert_eq!(seen.len(), 5);
+    assert_eq!(count("rejected", "Marcos Vidal"), 1);
+    assert_eq!(seen.len(), 6);
 
     // Supervisión ve quién abre las fichas de su clínica, pero no entradas ni dinero.
     let marcos = login(&app, "marcos").await;
     assert_eq!(kinds(&activity(&app, &marcos, "").await), ["view", "view"]);
-    for kind in ["sign_in", "cost", "import", "listen"] {
+    for kind in ["sign_in", "rejected", "list", "cost", "import", "listen"] {
         let hidden = activity(&app, &marcos, &format!("?kind={kind}")).await;
         assert!(hidden.is_empty(), "{kind}");
     }
@@ -291,4 +292,73 @@ async fn quedan_anotadas_las_entradas_las_fichas_y_el_dinero(pool: PgPool) {
         .unwrap();
     let left = activity(&app, &elena, "?kind=view").await;
     assert_eq!((left.len(), &left[0]["contact"]), (2, &Value::Null));
+}
+
+#[sqlx::test]
+async fn se_anota_quien_consulta_una_lista_pero_no_un_correo_desconocido(pool: PgPool) {
+    let app = demo(&pool).await;
+    common::try_login(&app, "nadie@demo.example", "no es esta").await;
+    let lucia = login(&app, "lucia").await;
+    for path in ["/api/contacts", "/api/contacts", "/api/calls"] {
+        assert_eq!(get(&app, &lucia, path).await.0, StatusCode::OK);
+    }
+    // Marketing no puede ver contactos: no hay consulta que anotar.
+    let nadia = login(&app, "nadia").await;
+    assert_eq!(
+        get(&app, &nadia, "/api/contacts").await.0,
+        StatusCode::FORBIDDEN
+    );
+
+    let elena = login(&app, "elena").await;
+    let mut lists: Vec<_> = activity(&app, &elena, "?kind=list")
+        .await
+        .iter()
+        .map(|entry| (entry["person"].clone(), entry["list"].clone()))
+        .collect();
+    lists.sort_by_key(|(_, list)| list.to_string());
+    assert_eq!(
+        lists,
+        [
+            (json!("Lucía Ferrer"), json!("calls")),
+            (json!("Lucía Ferrer"), json!("contacts"))
+        ]
+    );
+    assert!(activity(&app, &elena, "?kind=rejected").await.is_empty());
+}
+
+#[sqlx::test]
+async fn el_telefono_solo_recibe_el_nombre_de_quien_llama(pool: PgPool) {
+    let app = demo(&pool).await;
+    let phone: String = sqlx::query_scalar("SELECT phone FROM contacts WHERE id = $1::uuid")
+        .bind(id(&pool, ANA).await)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let ask = json!({ "phone": phone });
+    let lucia = login(&app, "lucia").await;
+    let (status, body) = post(&app, &lucia, "/api/caller", ask.clone()).await;
+    assert_eq!(
+        (status, body),
+        (StatusCode::OK, json!({ "name": "Ana Ejemplo" }))
+    );
+    let (_, body) = post(
+        &app,
+        &lucia,
+        "/api/caller",
+        json!({ "phone": "+10000000000" }),
+    )
+    .await;
+    assert_eq!(body["name"], Value::Null);
+    let nadia = login(&app, "nadia").await;
+    assert_eq!(
+        post(&app, &nadia, "/api/caller", ask.clone()).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        post(&app, "", "/api/caller", ask).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    // Saber quién llama no es consultar la lista.
+    let elena = login(&app, "elena").await;
+    assert!(activity(&app, &elena, "?kind=list").await.is_empty());
 }

@@ -1,7 +1,9 @@
-//! Anota lo que no deja otro rastro: entradas, fichas abiertas, cuotas e importaciones.
+//! Anota lo que no deja otro rastro: entradas, listas y fichas vistas, cuotas e importaciones.
 
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
+use utoipa::ToSchema;
 use uuid::Uuid;
 
 /// Una línea en cada empresa de esa persona.
@@ -13,6 +15,52 @@ pub async fn signed_in(tx: &mut PgConnection, user_id: Uuid) -> sqlx::Result<()>
          FROM memberships m WHERE m.user_id = $1",
     )
     .bind(user_id)
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+/// Contraseña incorrecta en la cuenta de alguien. Con un correo desconocido no anota nada.
+pub async fn rejected(tx: &mut PgConnection, user_id: Option<Uuid>) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO access_log (organization_id, user_id, at, kind)
+         SELECT DISTINCT m.organization_id, m.user_id,
+                COALESCE((SELECT now FROM demo_clock), now()), 'rejected'
+         FROM memberships m WHERE m.user_id = $1",
+    )
+    .bind(user_id)
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum List {
+    Contacts,
+    Calls,
+}
+
+/// Una lista entera. Como con las fichas, en media hora cuenta una vez.
+pub async fn listed(
+    tx: &mut PgConnection,
+    user_id: Uuid,
+    organizations: &[Uuid],
+    list: List,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "WITH clock AS (SELECT COALESCE((SELECT now FROM demo_clock), now()) AS now)
+         INSERT INTO access_log (organization_id, user_id, at, kind, detail)
+         SELECT DISTINCT o.id, $1, clock.now, 'list', $3
+         FROM unnest($2::uuid[]) AS o (id), clock
+         WHERE NOT EXISTS (
+             SELECT 1 FROM access_log a
+             WHERE a.kind = 'list' AND a.user_id = $1 AND a.organization_id = o.id
+               AND a.detail = $3 AND a.at > clock.now - interval '30 minutes')",
+    )
+    .bind(user_id)
+    .bind(organizations)
+    .bind(json!({ "list": list }))
     .execute(tx)
     .await?;
     Ok(())

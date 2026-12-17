@@ -28,6 +28,8 @@
                 "settings",
                 "view",
                 "sign_in",
+                "rejected",
+                "list",
                 "cost",
                 "import"
               ]
@@ -67,6 +69,51 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Activity"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/caller": {
+      "post": {
+        "summary": "Quién llama. El teléfono va en el cuerpo para que no quede escrito en ninguna dirección.",
+        "operationId": "caller",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CallerPhone"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Caller"
                 }
               }
             }
@@ -1946,6 +1993,30 @@
           }
         ]
       },
+      "Caller": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Vacío si nadie tiene ese teléfono, o lo comparten varios contactos."
+          }
+        }
+      },
+      "CallerPhone": {
+        "type": "object",
+        "required": [
+          "phone"
+        ],
+        "properties": {
+          "phone": {
+            "type": "string",
+            "maxLength": 32
+          }
+        }
+      },
       "Campaign": {
         "type": "object",
         "required": [
@@ -2728,6 +2799,13 @@
             "type": "string"
           }
         }
+      },
+      "List": {
+        "type": "string",
+        "enum": [
+          "contacts",
+          "calls"
+        ]
       },
       "LocationResult": {
         "type": "object",
@@ -3810,6 +3888,40 @@
                 "enum": [
                   "sign_in"
                 ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Contraseña incorrecta en la cuenta de esa persona: no se sabe quién la escribió.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "rejected"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Consultó una lista entera.",
+            "required": [
+              "list",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "list"
+                ]
+              },
+              "list": {
+                "$ref": "#/components/schemas/List"
               }
             }
           },

@@ -45,3 +45,18 @@ test("explica por qué no se pudo entrar y solo entra cuando el servidor acepta"
   await waitFor(() => expect(onSignedIn).toHaveBeenCalledOnce());
   expect(sent[0]!.body).toEqual({ email: "lucia@demo.example", password: "x" });
 });
+
+test("cada sección pide solo sus datos: nadie recibe contactos que no está mirando", async () => {
+  const me = { id: "u1", name: "Elena Duarte", email: "elena@demo.example", is_platform_admin: false, memberships: [{ organization: "Red", location: null, role: "owner" as const, can_hear_recordings: true }] };
+  const load = async () => {};
+  const shown = { ...props, me, failed: false, load, onSignedIn: load };
+  const sent = fakeServer({ "GET /api/ledger": { body: [] }, "GET /api/contacts": { body: [] }, "GET /api/calls": { status: 500 } });
+  const { rerender } = render(<Access {...shown} section="ledger" />);
+  expect(await screen.findByRole("heading", { name: "Movimientos" })).toBeTruthy();
+  rerender(<Access {...shown} section="contacts" />);
+  expect(await screen.findByRole("heading", { name: "Contactos" })).toBeTruthy();
+  expect(sent.map(({ route }) => route)).toEqual(["GET /api/ledger", "GET /api/contacts"]);
+  // Si falla una sección nueva, se dice; no se queda en blanco.
+  rerender(<Access {...shown} section="calls" />);
+  expect(await screen.findByRole("button", { name: "Reintentar" })).toBeTruthy();
+});

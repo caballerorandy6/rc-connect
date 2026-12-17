@@ -87,7 +87,7 @@ test("avisa si hay más, y solo dirección puede filtrar por escuchas, entradas 
   render(<Activity {...props} seesAll={false} />);
   expect(await screen.findByText(/Se ven las 2 anotaciones más recientes/)).toBeTruthy();
   expect(screen.getByRole("option", { name: "Fichas vistas" })).toBeTruthy();
-  for (const name of ["Audios escuchados", "Entradas", "Cambios de cuota", "Importaciones"]) {
+  for (const name of ["Audios escuchados", "Listas consultadas", "Entradas", "Contraseñas incorrectas", "Cambios de cuota", "Importaciones"]) {
     expect(screen.queryByRole("option", { name })).toBeNull();
   }
   await userEvent.selectOptions(screen.getByLabelText("Tipo"), "Llamadas");

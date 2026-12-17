@@ -86,14 +86,13 @@ export function Results({ campaigns, places, locale, onOpen }: ResultsProps) {
 
 interface LedgerProps {
   entries: Schemas["Entry"][];
-  contacts: Schemas["Contact"][];
   chosen: Chosen | null;
   locale: Locale;
   onShowAll: () => void;
   onChange: () => Promise<void>;
 }
 
-export function Ledger({ entries, contacts, chosen, locale, onShowAll, onChange }: LedgerProps) {
+export function Ledger({ entries, chosen, locale, onShowAll, onChange }: LedgerProps) {
   const t = messages[locale];
   const day = new Intl.DateTimeFormat(dateLocale[locale], { dateStyle: "medium", timeZone: "America/Chicago" });
   const money = dollarsIn(locale);
@@ -123,7 +122,7 @@ export function Ledger({ entries, contacts, chosen, locale, onShowAll, onChange 
           {t.showAll}
         </button>
       )}
-      <ImportForm contacts={contacts} locale={locale} onChange={onChange} />
+      <ImportForm locale={locale} onChange={onChange} />
     </>
   );
 }
@@ -141,7 +140,7 @@ function example(contacts: Schemas["Contact"][]): string {
   ].join("\n");
 }
 
-function ImportForm({ contacts, locale, onChange }: Pick<LedgerProps, "contacts" | "locale" | "onChange">) {
+function ImportForm({ locale, onChange }: Pick<LedgerProps, "locale" | "onChange">) {
   const [csv, setCsv] = useState("");
   const [report, setReport] = useState<Report | null>(null);
   const [failed, setFailed] = useState(false);
@@ -171,6 +170,13 @@ function ImportForm({ contacts, locale, onChange }: Pick<LedgerProps, "contacts"
     setReport(null);
   }
 
+  async function showExample() {
+    setFailed(false);
+    const { data } = await api.GET("/api/contacts").catch(() => ({ data: undefined }));
+    if (data) change(example(data));
+    else setFailed(true);
+  }
+
   return (
     <section aria-labelledby="import">
       <h2 id="import">{t.importTitle}</h2>
@@ -187,7 +193,7 @@ function ImportForm({ contacts, locale, onChange }: Pick<LedgerProps, "contacts"
           />
         </label>
         <div className="actions">
-          <button type="button" className="action quiet" onClick={() => change(example(contacts))}>
+          <button type="button" className="action quiet" onClick={() => void showExample()}>
             {t.importExample}
           </button>
           <button type="submit" className="action quiet" disabled={busy}>
