@@ -7,8 +7,8 @@ type Clinic = Schemas["Clinic"];
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7];
 const USUAL = { opens: "08:00", closes: "18:00" };
 
-/** Cuándo suena el teléfono de cada clínica. */
-export function Hours({ locale }: { locale: Locale }) {
+/** Horario, menú y grabación de cada clínica. */
+export function Settings({ locale }: { locale: Locale }) {
   const [clinics, setClinics] = useState<Clinic[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -24,8 +24,7 @@ export function Hours({ locale }: { locale: Locale }) {
   const clinic = clinics?.find(({ id }) => id === chosen) ?? clinics?.[0];
   return (
     <>
-      <h1>{t.hours}</h1>
-      <p className="help">{t.hoursHelp}</p>
+      <h1>{t.settings}</h1>
       {failed && (
         <div role="alert" className="failure">
           <p>{clinics ? t.refreshFailed : t.accessError}</p>
@@ -36,7 +35,7 @@ export function Hours({ locale }: { locale: Locale }) {
       )}
       {!clinics && !failed && <p role="status">{t.loadingAccess}</p>}
       {clinic && (
-        <div className="hours">
+        <div className="settings">
           {clinics!.length > 1 && (
             <label className="which">
               {t.location}
@@ -77,9 +76,10 @@ function ClinicForm({ clinic, locale, onSaved }: ClinicFormProps) {
   );
   const [closed, setClosed] = useState(clinic.closed_days);
   const [menu, setMenu] = useState(clinic.menu);
+  const [record, setRecord] = useState(clinic.record);
   const [date, setDate] = useState("");
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<"hoursSaved" | "hoursInvalid" | "actionError" | null>(null);
+  const [notice, setNotice] = useState<"settingsSaved" | "hoursInvalid" | "actionError" | null>(null);
 
   // Un lunes cualquiera: solo importa el nombre del día.
   const dayName = (weekday: number) =>
@@ -114,7 +114,7 @@ function ClinicForm({ clinic, locale, onSaved }: ClinicFormProps) {
     const ok = await api
       .PUT("/api/clinics/{id}", {
         params: { path: { id: clinic.id } },
-        body: { days: open.map(({ weekday, opens, closes }) => ({ weekday, opens, closes })), closed_days: closed, menu },
+        body: { days: open.map(({ weekday, opens, closes }) => ({ weekday, opens, closes })), closed_days: closed, menu, record },
       })
       .then(
         ({ response }) => response.ok,
@@ -122,7 +122,7 @@ function ClinicForm({ clinic, locale, onSaved }: ClinicFormProps) {
       );
     if (ok) await onSaved();
     setBusy(false);
-    setNotice(ok ? "hoursSaved" : "actionError");
+    setNotice(ok ? "settingsSaved" : "actionError");
   }
 
   return (
@@ -134,6 +134,7 @@ function ClinicForm({ clinic, locale, onSaved }: ClinicFormProps) {
 
       <fieldset className="week">
         <legend>{t.week}</legend>
+        <p className="help">{t.weekHelp}</p>
         {days.map(({ weekday, open, opens, closes }) => (
           <div key={weekday} className="day">
             <label className="check">
@@ -215,15 +216,31 @@ function ClinicForm({ clinic, locale, onSaved }: ClinicFormProps) {
         <p className="help">{t.menuHelp}</p>
       </fieldset>
 
+      <fieldset>
+        <legend>{t.recordings}</legend>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={record}
+            onChange={(event) => {
+              setNotice(null);
+              setRecord(event.target.checked);
+            }}
+          />
+          {t.recordCalls}
+        </label>
+        <p className="help">{t.recordHelp}</p>
+      </fieldset>
+
       <div className="save">
         <button type="submit" className="action" disabled={busy}>
-          {t.saveHours}
+          {t.saveSettings}
         </button>
         <p role="status" className="message">
-          {notice === "hoursSaved" && t.hoursSaved}
+          {notice === "settingsSaved" && t.settingsSaved}
         </p>
         <p role="alert" className="message error">
-          {notice && notice !== "hoursSaved" && t[notice]}
+          {notice && notice !== "settingsSaved" && t[notice]}
         </p>
       </div>
     </form>

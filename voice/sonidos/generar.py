@@ -32,6 +32,10 @@ MESSAGES = {
         "If this is an emergency, hang up and dial nine one one. "
         "Otherwise, leave your name and number after the tone, and we'll call you when we open.",
     ),
+    "grabacion": (
+        "Esta llamada puede quedar grabada.",
+        "This call may be recorded.",
+    ),
     "menu": (
         "Gracias por llamar a {}. Para citas, marque uno. Para facturación, marque dos. O espere en la línea.",
         "For appointments, press one. For billing, press two. Or stay on the line.",

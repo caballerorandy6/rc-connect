@@ -41,6 +41,8 @@ pub struct PhoneSettings {
     closed_days: BTreeSet<NaiveDate>,
     /// Ofrece «citas» y «facturación» antes de sonar.
     menu: bool,
+    /// Graba las conversaciones. Quien llama oye antes un aviso.
+    record: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -68,8 +70,8 @@ pub async fn clinics(
     let scope = user.scope(Permission::ManageClinic)?;
     let mut connection = pool.acquire().await?;
     let now = clock::now(&mut connection).await?;
-    let rows: Vec<(Uuid, String, bool, Option<String>)> = sqlx::query_as(
-        "SELECT l.id, l.name, l.phone_menu,
+    let rows: Vec<(Uuid, String, bool, bool, Option<String>)> = sqlx::query_as(
+        "SELECT l.id, l.name, l.phone_menu, l.record_calls,
                 (SELECT min(number) FROM phone_lines WHERE location_id = l.id)
          FROM locations l
          WHERE EXISTS (
@@ -83,7 +85,7 @@ pub async fn clinics(
     .fetch_all(&mut *connection)
     .await?;
     let mut clinics = Vec::with_capacity(rows.len());
-    for (id, location, menu, number) in rows {
+    for (id, location, menu, record, number) in rows {
         let week = hours::load(&mut connection, id).await?;
         let opens_at = week.next_open(now);
         clinics.push(Clinic {
@@ -105,6 +107,7 @@ pub async fn clinics(
                     .collect(),
                 closed_days: week.closed,
                 menu,
+                record,
             },
         });
     }
@@ -153,9 +156,10 @@ pub async fn set_clinic(
     {
         return Err(AppError::NotFound);
     }
-    sqlx::query("UPDATE locations SET phone_menu = $2 WHERE id = $1")
+    sqlx::query("UPDATE locations SET phone_menu = $2, record_calls = $3 WHERE id = $1")
         .bind(id)
         .bind(settings.menu)
+        .bind(settings.record)
         .execute(&mut *tx)
         .await?;
     for table in ["opening_hours", "closed_days"] {

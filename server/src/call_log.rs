@@ -12,7 +12,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
-    access::{Permission, manages},
+    access::{Permission, Scope, manages},
     auth::CurrentUser,
     calls::{Event, EventKind, Outcome, Summary, summarize},
     clock,
@@ -122,6 +122,8 @@ pub struct Call {
     legs: i16,
     /// El número que se marcó al principio. Vacío en las llamadas simuladas.
     dialed: Option<String>,
+    /// Hay grabación y esta persona puede escucharla.
+    recorded: bool,
 }
 
 async fn find_calls(
@@ -130,9 +132,14 @@ async fn find_calls(
     id: Option<Uuid>,
 ) -> Result<Vec<Call>, AppError> {
     let scope = user.scope(Permission::SeeContacts)?;
+    let audible = Scope::of(&user.grants, Permission::HearRecordings);
     Ok(sqlx::query_as(
         "SELECT k.id, l.name AS location, c.name AS contact, k.started_at, k.ended_at,
-                k.outcome, k.original_outcome, k.legs, v.dialed
+                k.outcome, k.original_outcome, k.legs, v.dialed,
+                COALESCE(v.has_recording, false) AND EXISTS (
+                    SELECT 1 FROM unnest($4::uuid[], $5::uuid[]) AS s (organization_id, location_id)
+                    WHERE s.organization_id = k.organization_id
+                      AND (s.location_id IS NULL OR s.location_id = k.location_id)) AS recorded
          FROM calls k
          JOIN locations l ON l.id = k.location_id
          LEFT JOIN contacts c ON c.id = k.contact_id
@@ -147,6 +154,8 @@ async fn find_calls(
     .bind(scope.organizations)
     .bind(scope.locations)
     .bind(id)
+    .bind(audible.organizations)
+    .bind(audible.locations)
     .fetch_all(pool)
     .await?)
 }

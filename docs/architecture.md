@@ -13,7 +13,9 @@ Asterisk holds the call routes and never asks the application where to ring. It 
 
 If the application stops, calls still ring, connect and reach voicemail. When it returns, it continues from the last position it read. That position is saved in the same transaction as the events, so a crash cannot skip or repeat a step.
 
-Opening hours follow the same idea. The server writes one small file per phone number with the next 60 days of opening times, and Asterisk reads it on each call. If the file is missing or out of date, the phone rings: a call at the wrong time is better than a lost one.
+Opening hours follow the same idea. The server writes one small file per phone number with its options and the next 60 days of opening times, and Asterisk reads it on each call. If the file is missing or out of date, the phone rings: a call at the wrong time is better than a lost one.
+
+Recording uses the same file. Asterisk plays the notice, then saves audio only while the caller is connected to a person, so the notice, the ringing and the voicemail greeting are left out.
 
 If Asterisk restarts in the middle of a call, it logs the restart. The server closes the interrupted calls and puts those patients in the recovery inbox.
 
@@ -59,4 +61,4 @@ Each report is built from an allowlist: error type, route template, code locatio
 - Events sent between servers, because the phone system and the application would not share a disk
 - A second phone system as backup, with failover tested
 - Tests with real phone lines, desk phones and other browsers
-- Retention rules for voicemail, and a legal review for health data
+- Retention rules for voicemail and recordings, and a legal review for health data

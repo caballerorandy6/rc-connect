@@ -38,6 +38,7 @@ services:
     volumes:
       - eventos:/voz/eventos:ro
       - mensajes:/voz/mensajes:ro
+      - grabaciones:/voz/grabaciones:ro
       - horarios:/voz/horarios
     depends_on:
       db:
@@ -53,6 +54,7 @@ services:
     volumes:
       - eventos:/var/log/asterisk/cel-custom
       - mensajes:/var/spool/asterisk/mensajes
+      - grabaciones:/var/spool/asterisk/grabaciones
       - horarios:/var/spool/asterisk/horarios:ro
     networks:
       voz:
@@ -86,6 +88,7 @@ volumes:
   db:
   eventos:
   mensajes:
+  grabaciones:
   horarios:
 
 networks:

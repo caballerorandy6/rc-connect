@@ -240,7 +240,8 @@ fn api(demo_mode: bool) -> OpenApiRouter<AppState> {
         .routes(routes!(settings::clinics))
         .routes(routes!(settings::set_clinic))
         .routes(routes!(voice::phone))
-        .routes(routes!(voice::voicemail));
+        .routes(routes!(voice::voicemail))
+        .routes(routes!(voice::recording));
     if !demo_mode {
         return router;
     }

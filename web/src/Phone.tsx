@@ -108,6 +108,7 @@ function PhoneBar({ phone, locale, onCallEnd, onCallChange }: PhoneBarProps) {
             <p className="detail">
               {t.dialedNumber(call.dialed, clinic)}
               {topic && ` · ${topic}`}
+              {call.recorded && ` · ${t.recordingNow}`}
             </p>
           )}
           {silent && <p className="detail">{t.soundBlocked}</p>}

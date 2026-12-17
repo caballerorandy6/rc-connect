@@ -1,6 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { api, type Schemas } from "./client";
-import { Hours } from "./Hours";
+import { Settings } from "./Settings";
 import { Inbox } from "./Inbox";
 import { type Chosen, Ledger, OfferSection, Results } from "./Panel";
 import { Table } from "./Table";
@@ -265,7 +265,7 @@ function Workspace({ me, locale, section, tasks, callsEnded, navigate }: Workspa
           main
           title={t.calls}
           empty={t.callsEmpty}
-          head={[t.contact, t.when, t.location, t.dialed, t.outcome, t.attempts]}
+          head={[t.contact, t.when, t.location, t.dialed, t.outcome, t.attempts, ...(data.calls.some((row) => row.recorded) ? [t.recording] : [])]}
           numbers={[t.attempts]}
           rows={data.calls.map((row) => [
             row.id,
@@ -275,6 +275,14 @@ function Workspace({ me, locale, section, tasks, callsEnded, navigate }: Workspa
             row.dialed ?? t.simulatedCall,
             t.outcomes[row.outcome],
             row.legs,
+            row.recorded && (
+              <audio
+                controls
+                preload="none"
+                aria-label={t.recordingOf(row.contact ?? t.unknownCaller, date.format(new Date(row.started_at)))}
+                src={`/api/calls/${row.id}/recording`}
+              />
+            ),
           ])}
         />
       )}
@@ -305,7 +313,7 @@ function Workspace({ me, locale, section, tasks, callsEnded, navigate }: Workspa
           ])}
         />
       )}
-      {section === "hours" && <Hours locale={locale} />}
+      {section === "settings" && <Settings locale={locale} />}
       {section === "recordingLog" && data.log && (
         <Table
           main

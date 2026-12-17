@@ -21,7 +21,7 @@ struct Pbx {
 
 async fn pbx(pool: &PgPool, name: &str) -> Pbx {
     let dir = std::env::temp_dir().join(format!("rc-connect-{}-{name}", std::process::id()));
-    for part in ["eventos", "mensajes"] {
+    for part in ["eventos", "mensajes", "grabaciones"] {
         std::fs::create_dir_all(dir.join(part)).unwrap();
     }
     seed::ensure_seeded(pool).await.unwrap();
@@ -375,6 +375,74 @@ async fn cada_numero_es_de_su_clinica_y_las_demas_no_ven_la_llamada(pool: PgPool
             { "number": "8001", "location": "Clínica Jacaranda" },
             { "number": "8002", "location": "Clínica Cedro" }
         ])
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[sqlx::test]
+async fn la_grabacion_solo_la_oye_quien_tiene_permiso_y_cada_intento_queda_anotado(pool: PgPool) {
+    let Pbx { app, dir, log } = pbx(&pool, "grabada").await;
+    let answered = [
+        (0, "started|0"),
+        (5, "ringing|1"),
+        (9, "ANSWER|1"),
+        (30, "recorded|1"),
+        (30, "ended|1"),
+    ];
+    // Nadie contestó: no hay conversación que guardar.
+    let missed = [
+        (60, "started|0"),
+        (65, "ringing|1"),
+        (70, "recorded|1"),
+        (70, "ended|1"),
+    ];
+    std::fs::write(&log, lines("7.1", &answered) + &lines("7.2", &missed)).unwrap();
+    std::fs::write(dir.join("grabaciones/7.1.wav"), "audio").unwrap();
+    catch_up(&pool, &log).await.unwrap();
+
+    let id: uuid::Uuid = sqlx::query_scalar("SELECT call_id FROM voice_calls WHERE has_recording")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let path = format!("/api/calls/{id}/recording");
+    for (name, expected, listed) in [
+        ("elena", StatusCode::OK, 1),
+        ("marcos", StatusCode::OK, 1),
+        // Recepción atiende la llamada, pero no tiene permiso para escucharla.
+        ("lucia", StatusCode::FORBIDDEN, 0),
+        ("tomas", StatusCode::NOT_FOUND, 0),
+        ("nadia", StatusCode::NOT_FOUND, 0),
+        ("jordan", StatusCode::NOT_FOUND, 0),
+    ] {
+        let cookie = login(&app, name).await;
+        assert_eq!(get(&app, &cookie, &path).await.0, expected, "{name}");
+        if name != "nadia" {
+            let calls = calls(&app, &cookie).await;
+            let recorded = calls.iter().filter(|call| call["recorded"] == true).count();
+            assert_eq!(recorded, listed, "{name}");
+        }
+    }
+    let cookie = login(&app, "elena").await;
+    let (_, access) = get(&app, &cookie, "/api/recording-access").await;
+    let access: Vec<_> = access
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["person"].as_str().unwrap(),
+                &row["allowed"],
+                &row["voicemail"],
+            )
+        })
+        .collect();
+    assert_eq!(
+        access,
+        [
+            ("Lucía Ferrer", &json!(false), &json!(false)),
+            ("Marcos Vidal", &json!(true), &json!(false)),
+            ("Elena Duarte", &json!(true), &json!(false)),
+        ]
     );
     std::fs::remove_dir_all(dir).unwrap();
 }

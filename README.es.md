@@ -15,6 +15,7 @@ Cuando nadie contesta una llamada, se convierte en una tarea con responsable has
 - **Teléfono en el navegador.** La llamada suena en varios puestos a la vez. Permite contestar, silenciar, poner en espera, pasar la llamada y ver qué compañeros están disponibles.
 - **Buzón de voz.** A los 15 segundos, quien llama oye un aviso bilingüe de esa clínica y puede dejar un mensaje.
 - **Horario y menú de opciones.** Cada clínica fija su semana y sus festivos. Mientras está cerrada no suena ningún puesto y quien llama oye un aviso. Un menú opcional lleva la facturación a su puesto y dice a recepción por qué llama el paciente.
+- **Grabación de llamadas.** Viene desactivada y lo decide cada clínica. Quien llama oye antes un aviso. Solo escucha quien tiene permiso, y cada intento queda anotado.
 - **Bandeja para recuperar llamadas.** Cada llamada perdida es una tarea con responsable, hora límite e historial de intentos.
 - **Resultados por campaña.** Gasto, cobro neto y retorno. Si falta un coste, la aplicación lo dice; no lo cuenta como cero.
 - **Permisos por empresa, clínica y rol.** Recepción solo ve su clínica. Marketing ve totales, nunca nombres ni teléfonos.

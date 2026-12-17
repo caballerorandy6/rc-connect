@@ -52,6 +52,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/calls/{id}/recording": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** La conversación solo la oye quien tiene ese permiso, y cada intento queda anotado. */
+        get: operations["recording"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/calls/{id}/voicemail": {
         parameters: {
             query?: never;
@@ -585,6 +602,8 @@ export interface components {
             location: string;
             original_outcome: components["schemas"]["Outcome"];
             outcome: components["schemas"]["Outcome"];
+            /** @description Hay grabación y esta persona puede escucharla. */
+            recorded: boolean;
             /** Format: date-time */
             started_at: string;
         };
@@ -768,6 +787,9 @@ export interface components {
             kind: "voicemail_left";
         } | {
             /** @enum {string} */
+            kind: "recorded";
+        } | {
+            /** @enum {string} */
             kind: "ended";
         } | {
             /** Format: uuid */
@@ -916,6 +938,8 @@ export interface components {
             days: components["schemas"]["OpenDay"][];
             /** @description Ofrece «citas» y «facturación» antes de sonar. */
             menu: boolean;
+            /** @description Graba las conversaciones. Quien llama oye antes un aviso. */
+            record: boolean;
         };
         PlatformOrganization: {
             /** Format: uuid */
@@ -1194,6 +1218,51 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    recording: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/wav": number[];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

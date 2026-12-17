@@ -10,6 +10,8 @@ export interface Call {
   dialed: string | null;
   /** Lo que eligió en el menú. */
   topic: string | null;
+  /** Quien llama ya ha oído el aviso. */
+  recorded: boolean;
   active: boolean;
   muted: boolean;
   held: boolean;
@@ -106,6 +108,7 @@ export function usePhone(
         peer: next.remote_identity?.uri.user ?? "",
         dialed: request.getHeader("X-RC-Dialed")?.toString() || null,
         topic: request.getHeader("X-RC-Topic")?.toString() || null,
+        recorded: Boolean(request.getHeader("X-RC-Recorded")),
         active: false,
         muted: false,
         held: false,

@@ -76,6 +76,8 @@ pub enum EventKind {
         reason: Unreached,
     },
     VoicemailLeft,
+    /// Hay audio de la conversación.
+    Recorded,
     Ended,
     Corrected {
         outcome: Outcome,
@@ -123,7 +125,7 @@ pub fn summarize(events: &[Event]) -> Summary {
     let mut correction: Option<(DateTime<Utc>, i32, Outcome)> = None;
     for event in events {
         match &event.kind {
-            EventKind::Started => {}
+            EventKind::Started | EventKind::Recorded => {}
             EventKind::Closed => after_hours = true,
             EventKind::MenuChosen { topic } => chosen = Some(*topic),
             EventKind::Ringing { leg, target } => {

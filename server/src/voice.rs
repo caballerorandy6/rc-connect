@@ -44,7 +44,7 @@ const RESTARTED: &str = "restarted";
 /// Dónde está la centralita y cómo entra el navegador.
 #[derive(Clone, Debug)]
 pub struct Voice {
-    /// Carpeta con `eventos/eventos.csv`, `mensajes/` y `horarios/`.
+    /// Carpeta con `eventos/eventos.csv`, `mensajes/`, `grabaciones/` y `horarios/`.
     pub dir: PathBuf,
     pub ws_url: String,
     pub turn_url: String,
@@ -108,6 +108,7 @@ fn parse(at: DateTime<Utc>, extra: &str) -> Option<Step> {
         "NOANSWER" => not_reached(Unreached::NoAnswer),
         "CHANUNAVAIL" | "CONGESTION" => not_reached(Unreached::Failed),
         "voicemail" => EventKind::VoicemailLeft,
+        "recorded" => EventKind::Recorded,
         "ended" => EventKind::Ended,
         _ => return None,
     };
@@ -132,6 +133,7 @@ impl Step {
             EventKind::Answered { .. } => ("answered", 2),
             EventKind::NotReached { .. } => ("not-reached", 3),
             EventKind::VoicemailLeft => ("voicemail", 4),
+            EventKind::Recorded => ("recorded", 4),
             _ => ("ended", 5),
         };
         Event {
@@ -162,21 +164,21 @@ pub async fn share_hours(pool: PgPool, dir: PathBuf) {
     }
 }
 
-/// Un archivo por número: si hay menú y los ratos en que está abierta, en segundos desde 1970.
+/// Un archivo por número: si hay menú, si se graba y los ratos en que está abierta, en segundos desde 1970.
 pub async fn write_hours(pool: &PgPool, dir: &FilePath) -> Result<()> {
     let mut connection = pool.acquire().await?;
     let is_demo: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM demo_clock)")
         .fetch_one(&mut *connection)
         .await?;
     let now = clock::now(&mut connection).await?;
-    let lines: Vec<(String, Uuid, bool)> = sqlx::query_as(
-        "SELECT p.number, l.id, l.phone_menu FROM phone_lines p JOIN locations l ON l.id = p.location_id",
+    let lines: Vec<(String, Uuid, bool, bool)> = sqlx::query_as(
+        "SELECT p.number, l.id, l.phone_menu, l.record_calls FROM phone_lines p JOIN locations l ON l.id = p.location_id",
     )
     .fetch_all(&mut *connection)
     .await?;
-    for (number, location_id, menu) in lines {
+    for (number, location_id, menu, record) in lines {
         let week = hours::load(&mut connection, location_id).await?;
-        let mut text = format!("menu {}\n", u8::from(menu));
+        let mut text = format!("menu {}\ngrabar {}\n", u8::from(menu), u8::from(record));
         // El reloj de la demo no avanza solo: está abierta o cerrada hasta que alguien lo mueva.
         if week.always_open() || is_demo && week.is_open(now) {
             text += "0 99999999999\n";
@@ -386,6 +388,17 @@ async fn save(tx: &mut PgConnection, step: &Step) -> Result<()> {
     .bind(phone_number(&step.caller))
     .execute(&mut *tx)
     .await?;
+    if step.kind == EventKind::Recorded {
+        // Si nadie llegó a contestar, el archivo está vacío.
+        sqlx::query(
+            "UPDATE voice_calls SET has_recording = EXISTS (
+                 SELECT 1 FROM call_events WHERE call_id = $1 AND key LIKE 'voice-answered-%')
+             WHERE call_id = $1",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    }
     if step.kind == EventKind::VoicemailLeft {
         sqlx::query("UPDATE voice_calls SET has_voicemail = true WHERE call_id = $1")
             .bind(id)
@@ -543,31 +556,68 @@ pub async fn voicemail(
     user: CurrentUser,
     Path(id): Path<Uuid>,
 ) -> Result<impl IntoResponse, AppError> {
+    audio(&state, &user, id, true).await
+}
+
+/// La conversación solo la oye quien tiene ese permiso, y cada intento queda anotado.
+#[utoipa::path(get, path = "/api/calls/{id}/recording", params(("id" = Uuid, Path)), responses(
+    (status = OK, content_type = "audio/wav", body = Vec<u8>),
+    (status = UNAUTHORIZED, body = ErrorBody),
+    (status = FORBIDDEN, body = ErrorBody),
+    (status = NOT_FOUND, body = ErrorBody),
+))]
+pub async fn recording(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<Uuid>,
+) -> Result<impl IntoResponse, AppError> {
+    audio(&state, &user, id, false).await
+}
+
+async fn audio(
+    state: &AppState,
+    user: &CurrentUser,
+    id: Uuid,
+    voicemail: bool,
+) -> Result<impl IntoResponse + use<>, AppError> {
     let found: Option<(Uuid, Uuid, String)> = sqlx::query_as(
         "SELECT k.organization_id, k.location_id, v.voice_id
-         FROM voice_calls v JOIN calls k ON k.id = v.call_id WHERE k.id = $1 AND v.has_voicemail",
+         FROM voice_calls v JOIN calls k ON k.id = v.call_id
+         WHERE k.id = $1 AND CASE WHEN $2 THEN v.has_voicemail ELSE v.has_recording END",
     )
     .bind(id)
+    .bind(voicemail)
     .fetch_optional(&state.pool)
     .await?;
     let (Some(voice), Some((organization_id, location_id, name))) = (&state.voice, found) else {
         return Err(AppError::NotFound);
     };
-    if user
-        .roles_with(Permission::SeeContacts, organization_id, location_id)
-        .is_empty()
-    {
+    let can = |permission| {
+        !user
+            .roles_with(permission, organization_id, location_id)
+            .is_empty()
+    };
+    if !can(Permission::SeeContacts) {
         return Err(AppError::NotFound);
     }
+    let allowed = voicemail || can(Permission::HearRecordings);
     // Primero se anota: si no se puede registrar, no se entrega el audio.
-    sqlx::query("INSERT INTO recording_access (call_id, user_id, allowed) VALUES ($1, $2, true)")
-        .bind(id)
-        .bind(user.id)
-        .execute(&state.pool)
-        .await?;
-    let audio = tokio::fs::read(voice.dir.join(format!("mensajes/{name}.wav")))
+    sqlx::query(
+        "INSERT INTO recording_access (call_id, user_id, allowed, voicemail) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(id)
+    .bind(user.id)
+    .bind(allowed)
+    .bind(voicemail)
+    .execute(&state.pool)
+    .await?;
+    if !allowed {
+        return Err(AppError::Forbidden);
+    }
+    let folder = if voicemail { "mensajes" } else { "grabaciones" };
+    let audio = tokio::fs::read(voice.dir.join(format!("{folder}/{name}.wav")))
         .await
-        .context("falta el archivo del mensaje")?;
+        .context("falta el archivo de audio")?;
     Ok(([(header::CONTENT_TYPE, "audio/wav")], audio))
 }
 

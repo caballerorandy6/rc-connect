@@ -35,7 +35,7 @@ async fn jacaranda(pool: &PgPool) -> Value {
 #[sqlx::test]
 async fn cada_persona_solo_cambia_las_clinicas_que_dirige(pool: PgPool) {
     let app = demo(&pool).await;
-    let closed = json!({ "days": [], "closed_days": [], "menu": false });
+    let closed = json!({ "days": [], "closed_days": [], "menu": false, "record": false });
     let all: Vec<uuid::Uuid> = sqlx::query_scalar("SELECT id FROM locations")
         .fetch_all(&pool)
         .await
@@ -109,7 +109,7 @@ async fn guarda_el_horario_y_rechaza_el_que_no_tiene_sentido(pool: PgPool) {
         ]),
     ];
     for days in bad {
-        let body = json!({ "days": days, "closed_days": [], "menu": false });
+        let body = json!({ "days": days, "closed_days": [], "menu": false, "record": false });
         assert_eq!(
             set(&app, &cookie, &clinic["id"], body).await,
             StatusCode::UNPROCESSABLE_ENTITY
@@ -120,7 +120,7 @@ async fn guarda_el_horario_y_rechaza_el_que_no_tiene_sentido(pool: PgPool) {
     let body = json!({
         "days": [weekday(3, "08:00:00", "18:00:00"), weekday(4, "10:30:00", "18:00:00")],
         "closed_days": ["2026-12-16"],
-        "menu": true,
+        "menu": true, "record": false,
     });
     assert_eq!(
         set(&app, &cookie, &clinic["id"], body).await,
@@ -143,14 +143,13 @@ async fn la_centralita_recibe_el_horario_de_cada_numero(pool: PgPool) {
     let file = || std::fs::read_to_string(dir.join("8001")).unwrap();
 
     write_hours(&pool, &dir).await.unwrap();
-    assert_eq!(file(), "menu 0\n0 99999999999\n");
+    assert_eq!(file(), "menu 0\ngrabar 0\n0 99999999999\n");
     let cookie = login(&app, "elena").await;
-    let body =
-        json!({ "days": [weekday(1, "08:00:00", "09:00:00")], "closed_days": [], "menu": true });
+    let body = json!({ "days": [weekday(1, "08:00:00", "09:00:00")], "closed_days": [], "menu": true, "record": false });
     set(&app, &cookie, &jacaranda(&pool).await, body).await;
     write_hours(&pool, &dir).await.unwrap();
     // El reloj de la demo está en miércoles: cerrada hasta que alguien lo mueva.
-    assert_eq!(file(), "menu 1\n");
+    assert_eq!(file(), "menu 1\ngrabar 0\n");
 
     // Con el reloj de verdad van los ratos en que abre, para que siga valiendo con la aplicación apagada.
     sqlx::query("DELETE FROM demo_clock")
@@ -161,7 +160,7 @@ async fn la_centralita_recibe_el_horario_de_cada_numero(pool: PgPool) {
     let text = file();
     let spans: Vec<(i64, i64)> = text
         .lines()
-        .skip(1)
+        .skip(2)
         .map(|line| {
             let (opens, closes) = line.split_once(' ').unwrap();
             (opens.parse().unwrap(), closes.parse().unwrap())

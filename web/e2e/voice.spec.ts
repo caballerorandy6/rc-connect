@@ -271,10 +271,10 @@ test("con dos pestañas suenan las dos, y cerrar la que habla no deja al pacient
 });
 
 /** Cambia el horario de Clínica Jacaranda y espera a que la centralita lo tenga. */
-async function setClinic(page: Page, changes: { closed_days?: string[]; menu?: boolean }, state: string) {
+async function setClinic(page: Page, changes: { closed_days?: string[]; menu?: boolean; record?: boolean }, state: string) {
   const clinics = await (await page.request.get("/api/clinics")).json();
-  const { id, days, closed_days, menu } = clinics.find(({ number }: { number: string }) => number === "8001");
-  const saved = await page.request.put(`/api/clinics/${id}`, { data: { days, closed_days, menu, ...changes } });
+  const { id, days, closed_days, menu, record } = clinics.find(({ number }: { number: string }) => number === "8001");
+  const saved = await page.request.put(`/api/clinics/${id}`, { data: { days, closed_days, menu, record, ...changes } });
   expect(saved.ok()).toBe(true);
   const args = ["compose", "exec", "-T", "centralita", "sh", "/usr/local/bin/estado.sh", "8001"];
   await expect.poll(() => execFileSync("docker", args, { cwd: "..", encoding: "utf8" })).toBe(state);
@@ -286,7 +286,7 @@ test("con la clínica cerrada no suena ningún puesto y la llamada queda en la b
     open(browser, PATIENT, "/paciente"),
     agent(browser, "Marcos Vidal", MARCOS),
   ]);
-  await setClinic(marcos, { closed_days: ["2026-12-16"] }, "cerrada");
+  await setClinic(marcos, { closed_days: ["2026-12-16"] }, "cerrada,0");
   await callClinic(patient);
   // Se oye el aviso, y el teléfono de recepción sigue en calma.
   await expect.poll(() => heard(patient), { timeout: 15_000 }).toBeGreaterThan(0);
@@ -303,7 +303,7 @@ test("con el menú, quien marca facturación llega a Elena y quien no marca, a r
     agent(browser, "Marcos Vidal", MARCOS),
     agent(browser, "Elena Duarte", LUCIA),
   ]);
-  await setClinic(marcos, { menu: true }, "menu");
+  await setClinic(marcos, { menu: true }, "menu,0");
   await callClinic(patient);
   await patient.getByRole("group", { name: "Teclado" }).getByRole("button", { name: "2", exact: true }).click();
   await expect(phone(elena).getByText("Llama Ana Ejemplo")).toBeVisible({ timeout: 10_000 });
@@ -317,6 +317,48 @@ test("con el menú, quien marca facturación llega a Elena y quien no marca, a r
   await callClinic(patient);
   await expect(phone(marcos).getByText("Llama Ana Ejemplo")).toBeVisible({ timeout: 30_000 });
   await expect(phone(elena).getByText(/Teléfono listo/)).toBeVisible();
+});
+
+test("con la grabación activada se avisa antes, y después se puede escuchar lo hablado", async ({ browser }) => {
+  test.setTimeout(90_000);
+  const [patient, marcos] = await Promise.all([
+    open(browser, PATIENT, "/paciente"),
+    agent(browser, "Marcos Vidal", MARCOS),
+  ]);
+  await setClinic(marcos, { record: true }, "abierta,1");
+  await callClinic(patient);
+  // Primero el aviso; solo después suena en recepción.
+  await expect.poll(() => heard(patient), { timeout: 10_000 }).toBeGreaterThan(0);
+  await expect(phone(marcos).getByText("Llama Ana Ejemplo")).toBeVisible({ timeout: 15_000 });
+  await expect(phone(marcos).getByText(/Se está grabando/)).toBeVisible();
+  await phone(marcos).getByRole("button", { name: "Contestar" }).click();
+  await Promise.all([hears(patient, MARCOS), hears(marcos, PATIENT)]);
+  await phone(marcos).getByRole("button", { name: "Colgar" }).click();
+
+  await goTo(marcos, "Llamadas");
+  const recording = marcos.getByLabel(/Grabación de Ana Ejemplo/);
+  await expect(recording).toBeVisible({ timeout: 10_000 });
+  // Se oyen las dos voces, y no el aviso ni la espera.
+  const tones = await recording.evaluate(async (element: HTMLAudioElement) => {
+    const audio = await (await fetch(element.src)).arrayBuffer();
+    const context = new OfflineAudioContext(1, 1, 8000);
+    const samples = (await context.decodeAudioData(audio)).getChannelData(0);
+    const strength = (hertz: number) => {
+      let [real, imaginary] = [0, 0];
+      samples.forEach((sample, index) => {
+        real += sample * Math.cos((2 * Math.PI * hertz * index) / 8000);
+        imaginary += sample * Math.sin((2 * Math.PI * hertz * index) / 8000);
+      });
+      return Math.hypot(real, imaginary) / samples.length;
+    };
+    return { patient: strength(440), agent: strength(1320), other: strength(2000), seconds: samples.length / 8000 };
+  });
+  expect(tones.patient).toBeGreaterThan(tones.other * 10);
+  expect(tones.agent).toBeGreaterThan(tones.other * 10);
+  // El aviso dura más de cuatro segundos: no está dentro.
+  expect(tones.seconds).toBeGreaterThan(0.5);
+  expect(tones.seconds).toBeLessThan(4);
+  await checkPage(marcos);
 });
 
 test("si la centralita se reinicia en plena llamada, el paciente queda en la bandeja", async ({ browser }) => {

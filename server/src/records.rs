@@ -179,7 +179,7 @@ pub async fn recording_access(
     let scope = user.scope(Permission::SeeRecordingLog)?;
     let log = sqlx::query_as(
         "SELECT a.id, a.at, u.name AS person, l.name AS location, c.name AS contact,
-                a.call_id IS NOT NULL AS voicemail, a.allowed
+                a.voicemail, a.allowed
          FROM recording_access a
          JOIN users u ON u.id = a.user_id
          LEFT JOIN recordings r ON r.id = a.recording_id
