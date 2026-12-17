@@ -81,7 +81,6 @@ const es = {
   callerFailed: "Esta demo no tiene centralita.",
   voicemailOf: (name: string) => `Mensaje de voz de ${name}`,
   voicemailAt: (when: string) => `Mensaje del ${when}`,
-  dialed: "Número marcado",
   simulatedCall: "Simulada",
   inbox: "Por llamar",
   inboxHelp: "Las últimas, arriba. En rojo, las que llevan demasiado tiempo esperando.",
@@ -344,7 +343,6 @@ const es = {
       closed_days: "cambió los días cerrados",
     },
   },
-  answeredBy: "Contestó",
   path: {
     title: "Recorrido",
     of: (name: string, when: string) => `Ver el recorrido de la llamada de ${name}, ${when}`,
@@ -456,7 +454,6 @@ const en: typeof es = {
   callerFailed: "This demo has no phone system.",
   voicemailOf: (name) => `Voicemail from ${name}`,
   voicemailAt: (when) => `Message from ${when}`,
-  dialed: "Number dialed",
   simulatedCall: "Simulated",
   inbox: "To call back",
   inboxHelp: "Latest on top. Those that have waited too long are in red.",
@@ -719,7 +716,6 @@ const en: typeof es = {
       closed_days: "changed the closed days",
     },
   },
-  answeredBy: "Answered by",
   path: {
     title: "Timeline",
     of: (name, when) => `View the timeline of the call from ${name}, ${when}`,

@@ -349,9 +349,17 @@ test("con la grabación activada se avisa antes, y después se puede escuchar lo
   await Promise.all([hears(patient, MARCOS), hears(marcos, PATIENT)]);
   await phone(marcos).getByRole("button", { name: "Colgar" }).click();
 
+  // Con dos nombres en la fila es cuando menos sitio queda.
+  await marcos.route("**/api/calls", async (route) => {
+    const response = await route.fetch();
+    const [call] = await response.json();
+    await route.fulfill({ response, json: [{ ...call, answered_by: ["Lucía Ferrer", "Marcos Vidal"] }] });
+  });
   await goTo(marcos, "Llamadas");
   const recording = marcos.getByLabel(/Grabación de Ana Ejemplo/);
   await expect(recording).toBeVisible({ timeout: 10_000 });
+  // Cabe entera en la pantalla: no hay que deslizar la tabla para escucharla.
+  await expect(recording).toBeInViewport({ ratio: 1 });
   // Se oyen las dos voces, y no el aviso ni la espera.
   const tones = await recording.evaluate(async (element: HTMLAudioElement) => {
     const audio = await (await fetch(element.src)).arrayBuffer();

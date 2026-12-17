@@ -936,6 +936,23 @@ textarea {
   text-underline-offset: 0.25em;
 }
 
+.table audio {
+  display: block;
+  width: 10rem;
+  height: 2.75rem;
+}
+
+.two-lines {
+  max-width: 9rem;
+  white-space: normal;
+}
+
+.two-lines small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
 .file audio {
   width: 100%;
   height: 3rem;

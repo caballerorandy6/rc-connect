@@ -171,6 +171,14 @@ async function loadData(section: Section | undefined): Promise<Data> {
   return Object.assign({}, ...parts);
 }
 
+/** Dos datos que se leen juntos en una celda: así la fila cabe sin deslizar. */
+const TwoLines = ({ main, detail }: { main: string; detail: string }) => (
+  <div className="two-lines">
+    {main}
+    {detail && <small>{detail}</small>}
+  </div>
+);
+
 function Workspace({ me, locale, section, tasks, callsEnded, navigate }: WorkspaceProps & { me: Me }) {
   const [data, setData] = useState<Data>({});
   const current = useRef(section);
@@ -188,6 +196,9 @@ function Workspace({ me, locale, section, tasks, callsEnded, navigate }: Workspa
     timeStyle: "short",
     timeZone: "America/Chicago",
   });
+
+  const day = new Intl.DateTimeFormat(dateLocale[locale], { dateStyle: "medium", timeZone: "America/Chicago" });
+  const hour = new Intl.DateTimeFormat(dateLocale[locale], { timeStyle: "short", timeZone: "America/Chicago" });
 
   const load = useCallback(async () => {
     setFailed(false);
@@ -227,7 +238,6 @@ function Workspace({ me, locale, section, tasks, callsEnded, navigate }: Workspa
   }
 
   const someRecorded = data.calls?.some((row) => row.recorded);
-  const someAnswered = data.calls?.some((row) => row.answered_by.length > 0);
   // Si todos son de la misma, repetirla en cada fila no dice nada.
   const severalClinics = new Set(data.contacts?.map(({ location }) => location)).size > 1;
 
@@ -305,9 +315,7 @@ function Workspace({ me, locale, section, tasks, callsEnded, navigate }: Workspa
             t.path.title,
             t.when,
             t.location,
-            t.dialed,
             t.outcome,
-            ...(someAnswered ? [t.answeredBy] : []),
             ...(someRecorded ? [t.recording] : []),
           ]}
           expanded={openCall ? { key: openCall, content: <CallPath id={openCall} locale={locale} /> } : null}
@@ -326,11 +334,9 @@ function Workspace({ me, locale, section, tasks, callsEnded, navigate }: Workspa
               >
                 {t.see}
               </button>,
-              when,
-              row.location,
-              row.dialed ?? t.simulatedCall,
-              t.outcomes[row.outcome],
-              ...(someAnswered ? [[...new Set(row.answered_by)].join(", ")] : []),
+              <TwoLines main={day.format(new Date(row.started_at))} detail={hour.format(new Date(row.started_at))} />,
+              <TwoLines main={row.location} detail={row.dialed ? t.dialedNumber(row.dialed) : t.simulatedCall} />,
+              <TwoLines main={t.outcomes[row.outcome]} detail={[...new Set(row.answered_by)].join(", ")} />,
               ...(someRecorded
                 ? [
                     row.recorded && (
