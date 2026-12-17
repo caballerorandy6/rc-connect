@@ -662,7 +662,8 @@ export interface components {
             at: string;
             contact?: string | null;
             id: string;
-            location: string;
+            /** @description Vacío: es de toda la empresa. */
+            location?: string | null;
             /** @description Quién lo hizo. Vacío si fue el paciente. */
             person?: string | null;
         };
@@ -1250,6 +1251,20 @@ export interface components {
             changed: components["schemas"]["Changed"][];
             /** @enum {string} */
             kind: "settings";
+        } | {
+            /** @enum {string} */
+            kind: "view";
+        } | {
+            /** @enum {string} */
+            kind: "sign_in";
+        } | {
+            /** @enum {string} */
+            kind: "cost";
+        } | {
+            /** Format: int32 */
+            added: number;
+            /** @enum {string} */
+            kind: "import";
         };
     };
     responses: never;
@@ -1263,7 +1278,7 @@ export interface operations {
     activity: {
         parameters: {
             query?: {
-                kind?: "call" | "task" | "correction" | "message" | "listen" | "settings";
+                kind?: "call" | "task" | "correction" | "message" | "listen" | "settings" | "view" | "sign_in" | "cost" | "import";
                 location?: string;
                 person?: string;
                 /** @description Parte del nombre del paciente. */

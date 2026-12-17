@@ -21,6 +21,7 @@ use uuid::Uuid;
 
 use crate::{
     access::{Grant, Permission, Role, Scope},
+    audit,
     error::{AppError, ErrorBody},
     routes::AppState,
 };
@@ -186,6 +187,7 @@ pub async fn login(
     .bind(SESSION_HOURS)
     .execute(&mut *tx)
     .await?;
+    audit::signed_in(&mut tx, user_id).await?;
     tx.commit().await?;
 
     let cookie = Cookie::build((COOKIE, token))

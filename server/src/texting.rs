@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use crate::{
     access::Permission,
+    audit,
     auth::CurrentUser,
     clock,
     error::{AppError, ErrorBody},
@@ -184,6 +185,7 @@ pub async fn open_thread(
     .bind(id)
     .execute(&mut *tx)
     .await?;
+    audit::viewed(&mut tx, user.id, id).await?;
     tx.commit().await?;
     Ok(Json(Thread { no_texts, messages }))
 }

@@ -59,7 +59,7 @@ test("recepción ve su sede y marketing no ve nombres", async ({ page }) => {
 test("escuchar una grabación queda en el registro", async ({ page }) => {
   await enterAs(page, "Elena Duarte");
   await goTo(page, "Actividad");
-  await expect(page.getByText("Todavía no hay actividad.")).toBeVisible();
+  await expect(page.getByText("Elena Duarte entró en la aplicación")).toBeVisible();
   await goTo(page, "Contactos");
   const audio = page.waitForResponse(/\/api\/recordings\//);
   await page.getByRole("button", { name: /Escuchar.*Clínica Jacaranda/ }).click();

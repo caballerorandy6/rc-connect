@@ -135,6 +135,9 @@ pub async fn reset(pool: &PgPool) -> Result<()> {
     sqlx::query("DELETE FROM recording_access")
         .execute(&mut *tx)
         .await?;
+    sqlx::query("DELETE FROM access_log")
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("DELETE FROM settings_changes")
         .execute(&mut *tx)
         .await?;

@@ -184,7 +184,7 @@ async fn solo_lo_ve_quien_dirige_y_solo_lo_de_sus_clinicas(pool: PgPool) {
     // La otra empresa no ve nada, ni pidiendo una clínica ajena.
     let jordan = login(&app, "jordan").await;
     let clinic = id(&pool, JACARANDA).await;
-    assert!(activity(&app, &jordan, "").await.is_empty());
+    assert_eq!(kinds(&activity(&app, &jordan, "").await), ["sign_in"]);
     assert!(
         activity(&app, &jordan, &format!("?location={clinic}"))
             .await
@@ -217,4 +217,78 @@ async fn si_hay_mas_de_las_que_caben_lo_dice_y_un_mensaje_no_enseña_su_texto(po
         (&json!(true), 200)
     );
     assert!(!body.to_string().contains("Texto privado"));
+}
+
+#[sqlx::test]
+async fn quedan_anotadas_las_entradas_las_fichas_y_el_dinero(pool: PgPool) {
+    let app = demo(&pool).await;
+    let ana = id(&pool, ANA).await;
+    let clinic = id(&pool, JACARANDA).await;
+    let lucia = login(&app, "lucia").await;
+    let (status, _, _) = common::try_login(&app, "marcos@demo.example", "no es esta").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    // Abrir dos veces la misma ficha seguida cuenta una.
+    let file = format!("/api/contacts/{ana}");
+    let thread = format!("/api/contacts/{ana}/messages/open");
+    for _ in 0..2 {
+        assert_eq!(get(&app, &lucia, &file).await.0, StatusCode::OK);
+    }
+    assert_eq!(
+        post(&app, &lucia, &thread, json!({})).await.0,
+        StatusCode::OK
+    );
+    post(
+        &app,
+        "",
+        "/api/demo/clock/advance",
+        json!({ "seconds": 3600 }),
+    )
+    .await;
+    assert_eq!(get(&app, &lucia, &file).await.0, StatusCode::OK);
+
+    let elena = login(&app, "elena").await;
+    // Una ficha de otra clínica no se abre, así que tampoco se anota.
+    let other = id(
+        &pool,
+        "SELECT c.id::text FROM contacts c JOIN phone_lines p ON p.location_id = c.location_id
+         WHERE p.number = '8002' LIMIT 1",
+    )
+    .await;
+    let other = format!("/api/contacts/{other}");
+    assert_eq!(get(&app, &lucia, &other).await.0, StatusCode::NOT_FOUND);
+    let path = format!("/api/offer/{clinic}");
+    for cents in [12_300, 12_300] {
+        let cost = json!({ "current_cents": cents, "proposed_cents": null });
+        let (status, ..) = send(&app, &elena, "PUT", &path, Some(cost)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    }
+
+    let seen = activity(&app, &elena, "").await;
+    let count = |kind: &str, person: &str| {
+        seen.iter()
+            .filter(|entry| entry["kind"] == kind && entry["person"] == person)
+            .count()
+    };
+    assert_eq!(count("view", "Lucía Ferrer"), 2);
+    assert_eq!(count("sign_in", "Lucía Ferrer"), 1);
+    assert_eq!(count("sign_in", "Elena Duarte"), 1);
+    assert_eq!(count("sign_in", "Marcos Vidal"), 0);
+    assert_eq!(count("cost", "Elena Duarte"), 1);
+    assert_eq!(seen.len(), 5);
+
+    // Supervisión ve quién abre las fichas de su clínica, pero no entradas ni dinero.
+    let marcos = login(&app, "marcos").await;
+    assert_eq!(kinds(&activity(&app, &marcos, "").await), ["view", "view"]);
+    for kind in ["sign_in", "cost", "import", "listen"] {
+        let hidden = activity(&app, &marcos, &format!("?kind={kind}")).await;
+        assert!(hidden.is_empty(), "{kind}");
+    }
+    // El registro sigue aunque se borre el contacto.
+    sqlx::query("DELETE FROM contacts WHERE id = $1::uuid")
+        .bind(&ana)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let left = activity(&app, &elena, "?kind=view").await;
+    assert_eq!((left.len(), &left[0]["contact"]), (2, &Value::Null));
 }

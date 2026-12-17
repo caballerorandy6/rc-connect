@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use crate::{
     access::{Permission, manages},
+    audit,
     auth::CurrentUser,
     call_log::CallRef,
     calls::{Outcome, Summary, Topic},
@@ -498,7 +499,12 @@ pub async fn task(
     Path(id): Path<Uuid>,
 ) -> Result<Json<TaskDetail>, AppError> {
     let mut connection = pool.acquire().await?;
-    Ok(Json(detail(&mut connection, &user, id).await?))
+    let detail = detail(&mut connection, &user, id).await?;
+    // De un desconocido no hay ficha.
+    if let Some(contact_id) = detail.task.contact_id {
+        audit::viewed(&mut connection, user.id, contact_id).await?;
+    }
+    Ok(Json(detail))
 }
 
 #[utoipa::path(post, path = "/api/tasks/{id}/actions", params(("id" = Uuid, Path)),

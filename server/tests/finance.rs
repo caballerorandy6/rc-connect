@@ -244,3 +244,30 @@ async fn la_oferta_depende_de_cada_clinica_y_no_de_la_red(pool: PgPool) {
     let report = import(&app, &owner, EXAMPLE, false).await;
     assert_eq!(report["errors"][0]["problem"], "unknown_location");
 }
+
+#[sqlx::test]
+async fn una_importacion_se_anota_una_vez_y_solo_en_sus_clinicas(pool: PgPool) {
+    let app = demo(&pool).await;
+    let cookie = login(&app, "jordan").await;
+    import(&app, &cookie, EXAMPLE, true).await;
+    import(&app, &cookie, EXAMPLE, false).await;
+    // Repetirla no añade nada, así que no se anota.
+    import(&app, &cookie, EXAMPLE, false).await;
+
+    let (_, log) = get(&app, &cookie, "/api/activity?kind=import").await;
+    let mut seen: Vec<_> = log["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| (entry["location"].as_str().unwrap(), entry["added"].as_i64()))
+        .collect();
+    seen.sort_unstable();
+    assert_eq!(
+        seen,
+        [("Taller Centro", Some(3)), ("Taller Norte", Some(1))]
+    );
+    // Dirección de otra empresa no se entera.
+    let owner = login(&app, "elena").await;
+    let (_, log) = get(&app, &owner, "/api/activity?kind=import").await;
+    assert_eq!(log["entries"], json!([]));
+}

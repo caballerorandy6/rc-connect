@@ -17,7 +17,7 @@ When a call goes unanswered, it becomes a task that someone owns until the patie
 - **Opening hours and phone menu.** Each clinic sets its week and holidays. While it is closed no desk rings and the caller hears a notice. An optional menu sends billing calls to billing and tells the front desk why the patient is calling.
 - **Call recording.** Off by default, and each clinic decides. Callers hear a notice first. Only people with permission can listen, and every attempt is logged. The log outlives the call it refers to.
 - **Call recovery inbox.** Missed calls become tasks with an owner, a due time and a history of attempts.
-- **Activity log.** One timeline of calls, callbacks, corrections, messages, recording access and settings changes, with who did each one. Every call opens into its own step-by-step path: who answered, how long it rang and who transferred it. Managers only see their own clinics, and nobody can edit it.
+- **Activity log.** One timeline of calls, callbacks, corrections, messages, files viewed, recording access, sign-ins, fee changes, imports and settings changes, with who did each one. Every call opens into its own step-by-step path: who answered, how long it rang and who transferred it. Managers only see their own clinics, and nobody can edit it.
 - **Text messages (simulated).** Reception writes to a patient and reads the reply in the same file. Replying STOP blocks further texts. Nothing is sent: both sides live in the demo.
 - **Campaign results.** Spend, net collections and return by campaign. If a cost is missing, the app says so instead of treating it as zero.
 - **Permissions by company, clinic and role.** Reception only sees its own clinic. Marketing sees totals, never names or phone numbers.
@@ -71,7 +71,7 @@ You also need Rust, Node 24, pnpm and Google Chrome.
 ./demo test
 ```
 
-This runs formatting, linting, 116 server tests, 70 component tests and 86 browser tests. They cover real audio between browsers, permissions across clinics, accessibility checks and a phone system restart in the middle of a call.
+This runs formatting, linting, 118 server tests, 71 component tests and 86 browser tests. They cover real audio between browsers, permissions across clinics, accessibility checks and a phone system restart in the middle of a call.
 
 Close other demo tabs first: the browser tests reset the data and expect nobody else on the phone.
 

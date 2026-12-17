@@ -324,10 +324,8 @@ async fn escuchar_depende_de_la_sede_y_queda_registrado(pool: PgPool) {
         ]
     );
     let jordan = login(&app, "jordan").await;
-    assert_eq!(
-        get(&app, &jordan, "/api/activity").await.1["entries"],
-        json!([])
-    );
+    let (_, log) = get(&app, &jordan, "/api/activity?kind=listen").await;
+    assert_eq!(log["entries"], json!([]));
 }
 
 #[sqlx::test]

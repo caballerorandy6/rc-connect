@@ -6,7 +6,11 @@ import { tellActivity } from "./tellActivity";
 
 type Kind = Schemas["What"]["kind"];
 
-const KINDS: Kind[] = ["call", "task", "correction", "message", "listen", "settings"];
+const KINDS: Kind[] = ["call", "task", "correction", "message", "view", "settings", "listen", "sign_in", "cost", "import"];
+/** Solo lo ve dirección. */
+const PRIVATE: Kind[] = ["listen", "sign_in", "cost", "import"];
+/** Lo que no va de ningún paciente. */
+const IMPERSONAL: Kind[] = ["settings", "sign_in", "cost", "import"];
 const TYPING_MS = 300;
 // La centralita tarda un instante en anotar el final.
 const SETTLE_MS = 1500;
@@ -15,13 +19,13 @@ interface ActivityProps {
   locale: Locale;
   /** Con quién se abre la pantalla; vacío, con todo. */
   patient: string;
-  /** Quién escuchó cada audio solo lo ve dirección. */
-  seesListens: boolean;
+  /** Entradas, escuchas y dinero solo los ve dirección. */
+  seesAll: boolean;
   callsEnded: number;
 }
 
 /** Todo lo que pasa en las clínicas y quién lo hizo. Solo se consulta. */
-export function Activity({ locale, patient, seesListens, callsEnded }: ActivityProps) {
+export function Activity({ locale, patient, seesAll, callsEnded }: ActivityProps) {
   const [data, setData] = useState<Schemas["Activity"] | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -85,7 +89,7 @@ export function Activity({ locale, patient, seesListens, callsEnded }: ActivityP
           "kind",
           t.kindOf,
           t.everything,
-          KINDS.filter((kind) => seesListens || kind !== "listen").map((kind) => ({ id: kind, name: t.activityKinds[kind] })),
+          KINDS.filter((kind) => seesAll || !PRIVATE.includes(kind)).map((kind) => ({ id: kind, name: t.activityKinds[kind] })),
         )}
         {(data?.locations.length ?? 0) > 1 && choose("location", t.location, t.everyClinic, data!.locations)}
         {choose("person", t.person, t.everyone, data?.people ?? [])}
@@ -109,14 +113,14 @@ export function Activity({ locale, patient, seesListens, callsEnded }: ActivityP
           <h2>{name}</h2>
           <ol>
             {entries.map((entry) => {
-              const about = [entry.contact ?? (entry.kind === "settings" ? null : t.unknownCaller), entry.location];
+              const about = [entry.contact ?? (IMPERSONAL.includes(entry.kind) ? null : t.unknownCaller), entry.location];
               const isOpen = open === entry.id;
               return (
                 <li key={entry.id}>
                   <time dateTime={entry.at}>{time.format(new Date(entry.at))}</time>
                   <p>
                     {tellActivity(entry, locale)}
-                    <small>{about.filter(Boolean).join(" · ")}</small>
+                    {about.some(Boolean) && <small>{about.filter(Boolean).join(" · ")}</small>}
                   </p>
                   {entry.kind === "call" && (
                     <button

@@ -1,5 +1,7 @@
 //! Resultados por campaña y sede, movimientos de dinero, importación y oferta a las clínicas.
 
+use std::collections::BTreeMap;
+
 use axum::{
     Json,
     extract::{Path, State},
@@ -13,6 +15,7 @@ use uuid::Uuid;
 
 use crate::{
     access::{Permission, Scope},
+    audit,
     auth::CurrentUser,
     error::{AppError, ErrorBody},
     money::{ClinicCost, Totals, Verdict, network_savings_bp, parse_cents, verdict},
@@ -301,7 +304,8 @@ pub struct ImportReport {
 }
 
 enum Saved {
-    Added,
+    /// En esta clínica.
+    Added(Uuid),
     Unchanged,
 }
 
@@ -351,10 +355,14 @@ pub async fn import(
         (row.kind, &row.id, line).cmp(&(other.kind, &other.id, other_line))
     });
 
+    let mut added: BTreeMap<Uuid, i32> = BTreeMap::new();
     let mut tx = pool.begin().await?;
     for (line, row) in &rows {
         match save(&mut tx, &scope, row).await? {
-            Ok(Saved::Added) => report.added += 1,
+            Ok(Saved::Added(location_id)) => {
+                report.added += 1;
+                *added.entry(location_id).or_default() += 1;
+            }
             Ok(Saved::Unchanged) => report.unchanged += 1,
             Err(problem) => report.errors.push(ImportError {
                 line: *line,
@@ -364,6 +372,9 @@ pub async fn import(
     }
     report.errors.sort_by_key(|error| error.line);
     if !body.preview && report.errors.is_empty() {
+        for (location_id, count) in added {
+            audit::imported(&mut tx, user.id, location_id, count).await?;
+        }
         tx.commit().await?;
         report.saved = true;
     }
@@ -489,7 +500,7 @@ async fn save(
             return Ok(Err(Problem::RefundTooLarge));
         }
     }
-    Ok(Ok(Saved::Added))
+    Ok(Ok(Saved::Added(location_id)))
 }
 
 #[derive(sqlx::FromRow)]
@@ -608,6 +619,16 @@ pub async fn set_cost(
             "la cuota debe estar entre 0 y 100.000 USD",
         ));
     }
+    let mut tx = pool.begin().await?;
+    // Con turno: dos cambios a la vez anotan cada uno lo que encontró.
+    let before: Option<audit::Costs> = sqlx::query_as(
+        "SELECT c.current_cents, c.proposed_cents
+         FROM locations l LEFT JOIN location_costs c ON c.location_id = l.id
+         WHERE l.id = $1 FOR UPDATE OF l",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
     let saved = sqlx::query(
         "INSERT INTO location_costs (location_id, current_cents, proposed_cents)
          SELECT l.id, $4, $5 FROM locations l WHERE l.id = $3 AND EXISTS (
@@ -622,10 +643,13 @@ pub async fn set_cost(
     .bind(id)
     .bind(body.current_cents)
     .bind(body.proposed_cents)
-    .execute(&pool)
+    .execute(&mut *tx)
     .await?;
     if saved.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
+    let after = (body.current_cents, body.proposed_cents);
+    audit::cost_changed(&mut tx, user.id, id, before.unwrap_or_default(), after).await?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

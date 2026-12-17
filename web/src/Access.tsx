@@ -231,7 +231,7 @@ function Workspace({ me, locale, section, tasks, callsEnded, navigate }: Workspa
   if (section === "inbox") return <Inbox locale={locale} tasks={tasks} onWrite={write} />;
   if (section === "messages") return <Messages locale={locale} to={recipient} onOpen={setRecipient} onRead={tasks.load} />;
   if (section === "activity") {
-    return <Activity locale={locale} patient={patient} seesListens={owner} callsEnded={callsEnded} />;
+    return <Activity locale={locale} patient={patient} seesAll={owner} callsEnded={callsEnded} />;
   }
   if (!data) {
     return failed ? (

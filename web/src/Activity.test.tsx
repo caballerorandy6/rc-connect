@@ -33,7 +33,7 @@ const body = (changes: Partial<Schemas["Activity"]> = {}): Schemas["Activity"] =
   locations: [{ id: "jacaranda", name: "Clínica Jacaranda" }],
   ...changes,
 });
-const props = { locale: "es" as const, patient: "", seesListens: true, callsEnded: 0 };
+const props = { locale: "es" as const, patient: "", seesAll: true, callsEnded: 0 };
 
 test("agrupa por día, y cada cosa dice de quién y dónde", async () => {
   fakeServer({ "GET /api/activity": { body: body() } });
@@ -82,11 +82,14 @@ test("llega filtrada por paciente y, si nada coincide, lo dice", async () => {
   expect(await screen.findByText("Todavía no hay actividad.")).toBeTruthy();
 });
 
-test("avisa si hay más, y quien no ve las escuchas no puede filtrar por ellas", async () => {
+test("avisa si hay más, y solo dirección puede filtrar por escuchas, entradas y dinero", async () => {
   const sent = fakeServer({ "GET /api/activity": { body: body({ more: true }) } });
-  render(<Activity {...props} seesListens={false} />);
+  render(<Activity {...props} seesAll={false} />);
   expect(await screen.findByText(/Se ven las 2 anotaciones más recientes/)).toBeTruthy();
-  expect(screen.queryByRole("option", { name: "Audios escuchados" })).toBeNull();
+  expect(screen.getByRole("option", { name: "Fichas vistas" })).toBeTruthy();
+  for (const name of ["Audios escuchados", "Entradas", "Cambios de cuota", "Importaciones"]) {
+    expect(screen.queryByRole("option", { name })).toBeNull();
+  }
   await userEvent.selectOptions(screen.getByLabelText("Tipo"), "Llamadas");
   await waitFor(() => expect(sent.length).toBeGreaterThan(1));
 });
@@ -98,4 +101,11 @@ test("si falla, deja reintentar", async () => {
   fakeServer({ "GET /api/activity": { body: body() } });
   await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+});
+
+test("una entrada es de toda la empresa: no habla de ningún paciente", async () => {
+  const entry: Schemas["ActivityEntry"] = { id: "access-1", at: call.at, person: "Elena Duarte", contact: null, location: null, kind: "sign_in" };
+  fakeServer({ "GET /api/activity": { body: body({ entries: [entry] }) } });
+  render(<Activity {...props} />);
+  expect((await screen.findByRole("listitem")).textContent).toMatch(/Elena Duarte entró en la aplicación$/);
 });

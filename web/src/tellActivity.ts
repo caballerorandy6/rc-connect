@@ -31,6 +31,14 @@ export function tellActivity(entry: Schemas["ActivityEntry"], locale: Locale): s
       return entry.person ? t.did.wrote(who) : t.did.replied;
     case "listen":
       return t.did[entry.allowed ? "heard" : "refused"](who, entry.voicemail ? t.did.voicemail : t.did.recording);
+    case "view":
+      return t.did.opened(who);
+    case "sign_in":
+      return t.did.entered(who);
+    case "cost":
+      return t.did.changedCost(who);
+    case "import":
+      return t.did.imported(who, entry.added);
     case "settings":
       return `${who} ${list.format(entry.changed.map((change) => t.did.settings[change]))}`;
   }

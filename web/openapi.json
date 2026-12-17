@@ -25,7 +25,11 @@
                 "correction",
                 "message",
                 "listen",
-                "settings"
+                "settings",
+                "view",
+                "sign_in",
+                "cost",
+                "import"
               ]
             }
           },
@@ -1766,8 +1770,7 @@
             "type": "object",
             "required": [
               "id",
-              "at",
-              "location"
+              "at"
             ],
             "properties": {
               "at": {
@@ -1784,7 +1787,11 @@
                 "type": "string"
               },
               "location": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Vacío: es de toda la empresa."
               },
               "person": {
                 "type": [
@@ -3773,6 +3780,70 @@
                 "type": "string",
                 "enum": [
                   "settings"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Vio la ficha o la conversación de un paciente.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "view"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "sign_in"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Cambió la cuota de una clínica.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "cost"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Importó movimientos.",
+            "required": [
+              "added",
+              "kind"
+            ],
+            "properties": {
+              "added": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "import"
                 ]
               }
             }

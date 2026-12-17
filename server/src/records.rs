@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use crate::{
     access::{Permission, Scope},
+    audit,
     auth::CurrentUser,
     error::{AppError, ErrorBody},
 };
@@ -84,7 +85,9 @@ pub async fn contact(
     Path(id): Path<Uuid>,
 ) -> Result<Json<Contact>, AppError> {
     let found = find_contacts(&pool, &user, Some(id)).await?.pop();
-    Ok(Json(found.ok_or(AppError::NotFound)?))
+    let found = found.ok_or(AppError::NotFound)?;
+    audit::viewed(&mut *pool.acquire().await?, user.id, id).await?;
+    Ok(Json(found))
 }
 
 #[utoipa::path(get, path = "/api/recordings/{id}/audio", params(("id" = Uuid, Path)), responses(

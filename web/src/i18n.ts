@@ -313,6 +313,10 @@ const es = {
     message: "Mensajes",
     listen: "Audios escuchados",
     settings: "Cambios de ajustes",
+    view: "Fichas vistas",
+    sign_in: "Entradas",
+    cost: "Cambios de cuota",
+    import: "Importaciones",
   },
   did: {
     corrected: (who: string, outcome: string, reason: string) => `${who} corrigió el resultado a «${outcome.toLowerCase()}»: ${reason}`,
@@ -320,6 +324,10 @@ const es = {
     replied: "El paciente escribió un mensaje",
     heard: (who: string, what: string) => `${who} escuchó ${what}`,
     refused: (who: string, what: string) => `${who} intentó escuchar ${what}, sin permiso`,
+    opened: (who: string) => `${who} vio la ficha`,
+    entered: (who: string) => `${who} entró en la aplicación`,
+    changedCost: (who: string) => `${who} cambió la cuota de la clínica`,
+    imported: (who: string, count: number) => `${who} importó ${count === 1 ? "1 movimiento" : `${count} movimientos`}`,
     recording: "la grabación",
     voicemail: "el mensaje de voz",
     settings: {
@@ -675,6 +683,10 @@ const en: typeof es = {
     message: "Messages",
     listen: "Audio played",
     settings: "Settings changes",
+    view: "Files viewed",
+    sign_in: "Sign-ins",
+    cost: "Fee changes",
+    import: "Imports",
   },
   did: {
     corrected: (who, outcome, reason) => `${who} corrected the outcome to “${outcome.toLowerCase()}”: ${reason}`,
@@ -682,6 +694,10 @@ const en: typeof es = {
     replied: "The patient wrote a message",
     heard: (who, what) => `${who} listened to ${what}`,
     refused: (who, what) => `${who} tried to listen to ${what} without permission`,
+    opened: (who) => `${who} viewed the file`,
+    entered: (who) => `${who} signed in`,
+    changedCost: (who) => `${who} changed the clinic's fee`,
+    imported: (who, count) => `${who} imported ${count === 1 ? "1 entry" : `${count} entries`}`,
     recording: "the recording",
     voicemail: "the voicemail",
     settings: {

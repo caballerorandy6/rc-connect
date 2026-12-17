@@ -20,7 +20,10 @@ test("dirección ve qué pasó, quién lo hizo y el recorrido de cada llamada", 
 
   await goTo(page, "Actividad");
   const entries = page.locator(".day-log > ol > li");
-  await expect(entries).toHaveCount(3);
+  // La bandeja enseña la primera ficha al entrar: cuenta como vista.
+  await expect(page.getByText("Lucía Ferrer vio la ficha")).toBeVisible();
+  await expect(page.getByText("Marcos Vidal vio la ficha")).toBeVisible();
+  await expect(entries).toHaveCount(5);
   await expect(page.getByText("Marcos Vidal encendió la grabación")).toBeVisible();
   await expect(page.getByText("Lucía Ferrer tomó la llamada")).toBeVisible();
   // La llamada fue lo primero: está abajo.
@@ -32,7 +35,7 @@ test("dirección ve qué pasó, quién lo hizo y el recorrido de cada llamada", 
   await checkPage(page);
 
   await page.getByLabel("Persona").selectOption("Lucía Ferrer");
-  await expect(entries).toHaveCount(1);
+  await expect(entries).toHaveCount(2);
   await page.getByLabel("Tipo").selectOption("Mensajes");
   await expect(page.getByText("Nada coincide con estos filtros.")).toBeVisible();
   await checkPage(page);
