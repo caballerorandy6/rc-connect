@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 
 interface TableProps {
   title: string;
@@ -13,9 +13,11 @@ interface TableProps {
   numbers?: string[];
   /** Cada fila empieza por su clave, que no se muestra. */
   rows: [string, ...ReactNode[]][];
+  /** Lo que se enseña debajo de una fila, a todo el ancho. */
+  expanded?: { key: string; content: ReactNode } | null;
 }
 
-export function Table({ title, main, help, empty, head, textColumn, numbers, rows }: TableProps) {
+export function Table({ title, main, help, empty, head, textColumn, numbers, rows, expanded }: TableProps) {
   const Heading = main ? "h1" : "h2";
   const kind = (label?: string) =>
     label === textColumn ? "text" : label && numbers?.includes(label) ? "number" : undefined;
@@ -39,13 +41,20 @@ export function Table({ title, main, help, empty, head, textColumn, numbers, row
             </thead>
             <tbody>
               {rows.map(([key, ...cells]) => (
-                <tr key={key}>
-                  {cells.map((cell, index) => (
-                    <td key={head[index]} className={kind(head[index])} data-label={head[index]}>
-                      {cell}
-                    </td>
-                  ))}
-                </tr>
+                <Fragment key={key}>
+                  <tr>
+                    {cells.map((cell, index) => (
+                      <td key={head[index]} className={kind(head[index])} data-label={head[index]}>
+                        {cell}
+                      </td>
+                    ))}
+                  </tr>
+                  {expanded?.key === key && (
+                    <tr className="expanded">
+                      <td colSpan={head.length}>{expanded.content}</td>
+                    </tr>
+                  )}
+                </Fragment>
               ))}
             </tbody>
           </table>

@@ -1,0 +1,101 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, test } from "vitest";
+import { Activity } from "./Activity";
+import type { Schemas } from "./client";
+import { fakeServer } from "./test/fakes";
+
+const call: Schemas["ActivityEntry"] = {
+  id: "call-a",
+  at: "2026-12-17T16:48:43Z",
+  person: null,
+  contact: "Ana Ejemplo",
+  location: "Clínica Jacaranda",
+  kind: "call",
+  call_id: "a",
+  outcome: "answered",
+  seconds: 22,
+  answered_by: ["Lucía Ferrer"],
+};
+const change: Schemas["ActivityEntry"] = {
+  id: "settings-1",
+  at: "2026-12-16T16:43:00Z",
+  person: "Marcos Vidal",
+  contact: null,
+  location: "Clínica Jacaranda",
+  kind: "settings",
+  changed: ["record_on"],
+};
+const body = (changes: Partial<Schemas["Activity"]> = {}): Schemas["Activity"] => ({
+  entries: [call, change],
+  more: false,
+  people: [{ id: "marcos", name: "Marcos Vidal" }],
+  locations: [{ id: "jacaranda", name: "Clínica Jacaranda" }],
+  ...changes,
+});
+const props = { locale: "es" as const, patient: "", seesListens: true, callsEnded: 0 };
+
+test("agrupa por día, y cada cosa dice de quién y dónde", async () => {
+  fakeServer({ "GET /api/activity": { body: body() } });
+  render(<Activity {...props} />);
+  const today = await screen.findByRole("region", { name: /jueves, 17 de diciembre/ });
+  expect(within(today).getByRole("listitem").textContent).toContain("Ana Ejemplo · Clínica Jacaranda");
+  const before = screen.getByRole("region", { name: /miércoles, 16 de diciembre/ });
+  expect(within(before).getByRole("listitem").textContent).toMatch(/Marcos Vidal encendió la grabaciónClínica Jacaranda$/);
+  // Con una sola clínica no hace falta elegir.
+  expect(screen.queryByLabelText("Sede")).toBeNull();
+});
+
+test("el recorrido se abre y se cierra en su sitio", async () => {
+  fakeServer({
+    "GET /api/activity": { body: body() },
+    "GET /api/calls/a": {
+      body: {
+        outcome: "answered",
+        campaign: null,
+        answers: [{ leg: 1, person: "Lucía Ferrer" }],
+        events: [
+          { key: "1", sequence: 0, at: "2026-12-17T16:48:43Z", kind: "started" },
+          { key: "2", sequence: 1, at: "2026-12-17T16:48:43Z", kind: "ringing", leg: 1, target: "agent" },
+          { key: "3", sequence: 2, at: "2026-12-17T16:48:50Z", kind: "answered", leg: 1 },
+        ],
+      },
+    },
+  });
+  render(<Activity {...props} />);
+  const button = await screen.findByRole("button", { name: /Ver el recorrido de la llamada de Ana Ejemplo/ });
+  expect(button.getAttribute("aria-expanded")).toBe("false");
+  await userEvent.click(button);
+  const path = await screen.findByRole("list", { name: "Recorrido" });
+  expect(within(path).getAllByRole("listitem")).toHaveLength(3);
+  expect(path.textContent).toContain("Contesta Lucía Ferrer");
+  await userEvent.click(button);
+  expect(screen.queryByRole("list", { name: "Recorrido" })).toBeNull();
+});
+
+test("llega filtrada por paciente y, si nada coincide, lo dice", async () => {
+  fakeServer({ "GET /api/activity": { body: body({ entries: [] }) } });
+  render(<Activity {...props} patient="Ana Ejemplo" />);
+  expect((await screen.findByRole("searchbox", { name: "Paciente" }) as HTMLInputElement).value).toBe("Ana Ejemplo");
+  expect(await screen.findByText("Nada coincide con estos filtros.")).toBeTruthy();
+  await userEvent.clear(screen.getByRole("searchbox"));
+  expect(await screen.findByText("Todavía no hay actividad.")).toBeTruthy();
+});
+
+test("avisa si hay más, y quien no ve las escuchas no puede filtrar por ellas", async () => {
+  const sent = fakeServer({ "GET /api/activity": { body: body({ more: true }) } });
+  render(<Activity {...props} seesListens={false} />);
+  expect(await screen.findByText(/Se ven las 2 anotaciones más recientes/)).toBeTruthy();
+  expect(screen.queryByRole("option", { name: "Audios escuchados" })).toBeNull();
+  await userEvent.selectOptions(screen.getByLabelText("Tipo"), "Llamadas");
+  await waitFor(() => expect(sent.length).toBeGreaterThan(1));
+});
+
+test("si falla, deja reintentar", async () => {
+  fakeServer({ "GET /api/activity": { status: 500 } });
+  render(<Activity {...props} />);
+  await screen.findByRole("alert");
+  fakeServer({ "GET /api/activity": { body: body() } });
+  await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+});

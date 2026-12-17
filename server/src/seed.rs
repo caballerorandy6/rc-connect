@@ -131,8 +131,11 @@ pub async fn reset(pool: &PgPool) -> Result<()> {
         "la base contiene empresas que no son de demostración; no se reinicia"
     );
 
-    // El registro de escuchas no se borra solo con la empresa.
+    // Estos registros no se borran solos con la empresa.
     sqlx::query("DELETE FROM recording_access")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM settings_changes")
         .execute(&mut *tx)
         .await?;
     sqlx::query("DELETE FROM organizations")

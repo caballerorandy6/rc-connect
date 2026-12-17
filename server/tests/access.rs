@@ -20,7 +20,7 @@ const PRIVATE: [&str; 10] = [
     "/api/campaigns",
     "/api/locations",
     "/api/offer",
-    "/api/recording-access",
+    "/api/activity",
     "/api/platform/organizations",
 ];
 
@@ -156,7 +156,7 @@ async fn recepcion_solo_ve_los_contactos_de_su_sede(pool: PgPool) {
     for path in [
         "/api/ledger",
         "/api/campaigns",
-        "/api/recording-access",
+        "/api/activity",
         "/api/platform/organizations",
     ] {
         assert_eq!(
@@ -235,7 +235,7 @@ async fn marketing_ve_resultados_sin_identidad_audio_ni_notas(pool: PgPool) {
         "/api/contacts",
         "/api/ledger",
         "/api/offer",
-        "/api/recording-access",
+        "/api/activity",
     ] {
         assert_eq!(
             get(&app, &cookie, path).await.0,
@@ -263,7 +263,7 @@ async fn el_administrador_de_plataforma_no_ve_pacientes_ni_grabaciones(pool: PgP
         "/api/contacts",
         "/api/ledger",
         "/api/campaigns",
-        "/api/recording-access",
+        "/api/activity",
     ] {
         assert_eq!(
             get(&app, &cookie, path).await.0,
@@ -299,13 +299,12 @@ async fn escuchar_depende_de_la_sede_y_queda_registrado(pool: PgPool) {
         .collect();
     assert_eq!(with_audio, ["Clínica Jacaranda"]);
 
-    assert_eq!(
-        get(&app, &marcos, "/api/recording-access").await.0,
-        StatusCode::FORBIDDEN
-    );
+    // Quien supervisa ve la actividad de sus sedes, pero no quién escucha.
+    let (status, own) = get(&app, &marcos, "/api/activity").await;
+    assert_eq!((status, &own["entries"]), (StatusCode::OK, &json!([])));
     let elena = login(&app, "elena").await;
-    let (_, log) = get(&app, &elena, "/api/recording-access").await;
-    let entries: Vec<_> = log
+    let (_, log) = get(&app, &elena, "/api/activity?kind=listen").await;
+    let entries: Vec<_> = log["entries"]
         .as_array()
         .unwrap()
         .iter()
@@ -326,7 +325,7 @@ async fn escuchar_depende_de_la_sede_y_queda_registrado(pool: PgPool) {
     );
     let jordan = login(&app, "jordan").await;
     assert_eq!(
-        get(&app, &jordan, "/api/recording-access").await.1,
+        get(&app, &jordan, "/api/activity").await.1["entries"],
         json!([])
     );
 }

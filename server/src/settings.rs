@@ -18,12 +18,12 @@ use crate::{
     auth::CurrentUser,
     clock,
     error::{AppError, ErrorBody},
-    hours,
+    hours::{self, Week},
 };
 
 const MAX_CLOSED_DAYS: usize = 60;
 
-#[derive(Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct OpenDay {
     /// De lunes (1) a domingo (7).
     #[schema(minimum = 1, maximum = 7)]
@@ -43,6 +43,63 @@ pub struct PhoneSettings {
     menu: bool,
     /// Graba las conversaciones. Quien llama oye antes un aviso.
     record: bool,
+}
+
+impl PhoneSettings {
+    fn new(week: Week, menu: bool, record: bool) -> Self {
+        Self {
+            days: (1..)
+                .zip(week.days)
+                .filter_map(|(weekday, shift)| {
+                    shift.map(|shift| OpenDay {
+                        weekday,
+                        opens: shift.opens,
+                        closes: shift.closes,
+                    })
+                })
+                .collect(),
+            closed_days: week.closed,
+            menu,
+            record,
+        }
+    }
+
+    /// Qué cambia de unos ajustes a otros.
+    fn changes_to(&self, next: &Self) -> Vec<Changed> {
+        let mut changed = Vec::new();
+        if self.record != next.record {
+            changed.push(if next.record {
+                Changed::RecordOn
+            } else {
+                Changed::RecordOff
+            });
+        }
+        if self.menu != next.menu {
+            changed.push(if next.menu {
+                Changed::MenuOn
+            } else {
+                Changed::MenuOff
+            });
+        }
+        if self.days != next.days {
+            changed.push(Changed::Hours);
+        }
+        if self.closed_days != next.closed_days {
+            changed.push(Changed::ClosedDays);
+        }
+        changed
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Changed {
+    RecordOn,
+    RecordOff,
+    MenuOn,
+    MenuOff,
+    Hours,
+    ClosedDays,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -94,21 +151,7 @@ pub async fn clinics(
             number,
             open_now: opens_at == Some(now),
             opens_at: opens_at.filter(|at| *at != now),
-            settings: PhoneSettings {
-                days: (1..)
-                    .zip(week.days)
-                    .filter_map(|(weekday, shift)| {
-                        shift.map(|shift| OpenDay {
-                            weekday,
-                            opens: shift.opens,
-                            closes: shift.closes,
-                        })
-                    })
-                    .collect(),
-                closed_days: week.closed,
-                menu,
-                record,
-            },
+            settings: PhoneSettings::new(week, menu, record),
         });
     }
     Ok(Json(clinics))
@@ -126,9 +169,10 @@ pub async fn set_clinic(
     State(pool): State<PgPool>,
     user: CurrentUser,
     Path(id): Path<Uuid>,
-    Json(settings): Json<PhoneSettings>,
+    Json(mut settings): Json<PhoneSettings>,
 ) -> Result<StatusCode, AppError> {
     user.scope(Permission::ManageClinic)?;
+    settings.days.sort_by_key(|day| day.weekday);
     let days = &settings.days;
     let weekdays: BTreeSet<i16> = days.iter().map(|day| day.weekday).collect();
     if weekdays.len() != days.len() || !weekdays.iter().all(|day| (1..=7).contains(day)) {
@@ -144,18 +188,38 @@ pub async fn set_clinic(
     }
 
     let mut tx = pool.begin().await?;
-    let organization_id: Uuid =
-        sqlx::query_scalar("SELECT organization_id FROM locations WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or(AppError::NotFound)?;
+    let (organization_id, menu, record): (Uuid, bool, bool) = sqlx::query_as(
+        "SELECT organization_id, phone_menu, record_calls FROM locations WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AppError::NotFound)?;
     if user
         .roles_with(Permission::ManageClinic, organization_id, id)
         .is_empty()
     {
         return Err(AppError::NotFound);
     }
+    let before = PhoneSettings::new(hours::load(&mut tx, id).await?, menu, record);
+    // Guardar sin cambiar nada no es un cambio.
+    let changed = before.changes_to(&settings);
+    if changed.is_empty() {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    sqlx::query(
+        "INSERT INTO settings_changes (organization_id, location_id, user_id, at, before, after, changed)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(organization_id)
+    .bind(id)
+    .bind(user.id)
+    .bind(clock::now(&mut tx).await?)
+    .bind(sqlx::types::Json(&before))
+    .bind(sqlx::types::Json(&settings))
+    .bind(sqlx::types::Json(&changed))
+    .execute(&mut *tx)
+    .await?;
     sqlx::query("UPDATE locations SET phone_menu = $2, record_calls = $3 WHERE id = $1")
         .bind(id)
         .bind(settings.menu)

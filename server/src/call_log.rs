@@ -122,6 +122,8 @@ pub struct Call {
     legs: i16,
     /// El número que se marcó al principio. Vacío en las llamadas simuladas.
     dialed: Option<String>,
+    /// Quién contestó, en orden. Vacío si no contestó nadie o no se sabe quién.
+    answered_by: Vec<String>,
     /// Hay grabación y esta persona puede escucharla.
     recorded: bool,
 }
@@ -136,6 +138,8 @@ async fn find_calls(
     Ok(sqlx::query_as(
         "SELECT k.id, l.name AS location, c.name AS contact, k.started_at, k.ended_at,
                 k.outcome, k.original_outcome, k.legs, v.dialed,
+                ARRAY(SELECT u.name FROM call_answers a JOIN users u ON u.id = a.user_id
+                      WHERE a.call_id = k.id ORDER BY a.leg) AS answered_by,
                 COALESCE(v.has_recording, false) AND EXISTS (
                     SELECT 1 FROM unnest($4::uuid[], $5::uuid[]) AS s (organization_id, location_id)
                     WHERE s.organization_id = k.organization_id
@@ -177,6 +181,15 @@ pub struct CallDetail {
     #[serde(flatten)]
     call: Call,
     events: Vec<Event>,
+    /// Quién contestó cada tramo, si se sabe.
+    answers: Vec<CallAnswer>,
+    campaign: Option<String>,
+}
+
+#[derive(Serialize, ToSchema, sqlx::FromRow)]
+pub struct CallAnswer {
+    leg: i16,
+    person: String,
 }
 
 #[utoipa::path(get, path = "/api/calls/{id}", params(("id" = Uuid, Path)), responses(
@@ -192,8 +205,27 @@ pub async fn call(
 ) -> Result<Json<CallDetail>, AppError> {
     let call = find_calls(&pool, &user, Some(id)).await?.pop();
     let call = call.ok_or(AppError::NotFound)?;
-    let events = load_events(&mut *pool.acquire().await?, id).await?;
-    Ok(Json(CallDetail { call, events }))
+    let mut connection = pool.acquire().await?;
+    let events = load_events(&mut connection, id).await?;
+    let answers = sqlx::query_as(
+        "SELECT a.leg, u.name AS person FROM call_answers a JOIN users u ON u.id = a.user_id
+         WHERE a.call_id = $1 ORDER BY a.leg",
+    )
+    .bind(id)
+    .fetch_all(&mut *connection)
+    .await?;
+    let campaign = sqlx::query_scalar(
+        "SELECT c.campaign FROM calls k LEFT JOIN contacts c ON c.id = k.contact_id WHERE k.id = $1",
+    )
+    .bind(id)
+    .fetch_one(&mut *connection)
+    .await?;
+    Ok(Json(CallDetail {
+        call,
+        events,
+        answers,
+        campaign,
+    }))
 }
 
 #[derive(Deserialize, ToSchema)]

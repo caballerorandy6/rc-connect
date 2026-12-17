@@ -5,11 +5,11 @@ export const SECTIONS = {
   calls: "/llamadas",
   messages: "/mensajes",
   contacts: "/contactos",
+  activity: "/actividad",
   settings: "/ajustes",
   results: "/resultados",
   ledger: "/movimientos",
   offer: "/oferta",
-  recordingLog: "/escuchas",
   organizations: "/empresas",
 } as const;
 
@@ -25,11 +25,11 @@ export function sectionsFor(me: Pick<Schemas["Me"], "memberships" | "is_platform
     calls: identity,
     messages: identity,
     contacts: identity,
+    activity: owner || roles.has("supervisor"),
     settings: owner || roles.has("supervisor"),
     results: owner || roles.has("marketing"),
     ledger: owner,
     offer: owner,
-    recordingLog: owner,
     organizations: me.is_platform_admin,
   };
   return (Object.keys(SECTIONS) as Section[]).filter((section) => allowed[section]);

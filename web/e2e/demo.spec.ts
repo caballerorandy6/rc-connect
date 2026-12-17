@@ -67,5 +67,7 @@ test("cada llamada simulada aparece en su sede con su resultado", async ({ page 
   await expect(rows).toHaveCount(8);
   // La más reciente va primero.
   await expect(rows.nth(1)).toContainText("Contacto sin confirmar");
-  await expect(rows.nth(4)).toContainText(/Contestada2$/);
+  await expect(rows.nth(4)).toContainText("Contestada");
+  await rows.nth(4).getByRole("button", { name: /Ver el recorrido/ }).click();
+  await expect(page.getByRole("list", { name: "Recorrido" })).toContainText("Suena en otro puesto");
 });

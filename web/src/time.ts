@@ -31,3 +31,10 @@ export function duration(minutes: number): string {
   const rest = `${minutes % 60}\u00a0min`;
   return hours > 0 ? `${hours}\u00a0h ${rest}` : rest;
 }
+
+/** Lo que dura una conversación: «43 s» o «2 min 5 s». */
+export function talkTime(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  const rest = `${seconds % 60}\u00a0s`;
+  return minutes > 0 ? `${minutes}\u00a0min ${rest}` : rest;
+}

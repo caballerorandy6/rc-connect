@@ -7,8 +7,8 @@ test.beforeEach(async ({ request }) => {
 
 const views = {
   "Alex Prado": ["Empresas"],
-  "Elena Duarte": ["Por llamar", "Llamadas", "Mensajes", "Contactos", "Ajustes", "Resultados", "Movimientos", "Oferta por clínica", "Acceso a grabaciones"],
-  "Marcos Vidal": ["Por llamar", "Llamadas", "Mensajes", "Contactos", "Ajustes"],
+  "Elena Duarte": ["Por llamar", "Llamadas", "Mensajes", "Contactos", "Actividad", "Ajustes", "Resultados", "Movimientos", "Oferta por clínica"],
+  "Marcos Vidal": ["Por llamar", "Llamadas", "Mensajes", "Contactos", "Actividad", "Ajustes"],
   "Lucía Ferrer": ["Por llamar", "Llamadas", "Mensajes", "Contactos"],
   "Nadia Soto": ["Resultados"],
 };
@@ -58,16 +58,14 @@ test("recepción ve su sede y marketing no ve nombres", async ({ page }) => {
 
 test("escuchar una grabación queda en el registro", async ({ page }) => {
   await enterAs(page, "Elena Duarte");
-  await goTo(page, "Acceso a grabaciones");
-  await expect(page.getByText("Nadie ha escuchado grabaciones todavía.")).toBeVisible();
+  await goTo(page, "Actividad");
+  await expect(page.getByText("Todavía no hay actividad.")).toBeVisible();
   await goTo(page, "Contactos");
   const audio = page.waitForResponse(/\/api\/recordings\//);
-  await page.getByRole("button", { name: /Clínica Jacaranda/ }).click();
+  await page.getByRole("button", { name: /Escuchar.*Clínica Jacaranda/ }).click();
   await audio;
-  await goTo(page, "Acceso a grabaciones");
-  const log = page.getByRole("region", { name: "Acceso a grabaciones" });
-  await expect(log.getByRole("table").getByRole("row")).toHaveCount(2);
-  await expect(log.getByRole("table")).toContainText("Escuchada");
+  await goTo(page, "Actividad");
+  await expect(page.getByText("Elena Duarte escuchó la grabación")).toBeVisible();
 });
 
 test("entra con contraseña en inglés y explica el error", async ({ page }) => {

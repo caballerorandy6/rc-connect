@@ -22,3 +22,19 @@ test("con filas, alinea las cifras y se puede recorrer con el teclado", () => {
     ["Texto largo", "text"],
   ]);
 });
+
+test("lo que se abre de una fila va justo debajo y ocupa todo el ancho", () => {
+  render(
+    <Table
+      {...base}
+      rows={[
+        ["1", "Centro", 12, ""],
+        ["2", "Norte", 3, ""],
+      ]}
+      expanded={{ key: "1", content: "Detalle" }}
+    />,
+  );
+  const rows = screen.getAllByRole("row").map((row) => row.textContent);
+  expect(rows).toEqual(["SedeLlamadasNotas", "Centro12", "Detalle", "Norte3"]);
+  expect((screen.getByText("Detalle") as HTMLTableCellElement).colSpan).toBe(3);
+});

@@ -352,8 +352,8 @@ async fn escuchar_un_mensaje_de_voz_queda_anotado(pool: PgPool) {
     get(&app, &cookie, &format!("/api/calls/{id}/voicemail")).await;
 
     let owner = login(&app, "elena").await;
-    let (_, access) = get(&app, &owner, "/api/recording-access").await;
-    let access = access.as_array().unwrap();
+    let (_, access) = get(&app, &owner, "/api/activity?kind=listen").await;
+    let access = access["entries"].as_array().unwrap();
     assert_eq!(access.len(), 1);
     assert_eq!(
         (
@@ -448,8 +448,8 @@ async fn la_grabacion_solo_la_oye_quien_tiene_permiso_y_cada_intento_queda_anota
         }
     }
     let cookie = login(&app, "elena").await;
-    let (_, access) = get(&app, &cookie, "/api/recording-access").await;
-    let access: Vec<_> = access
+    let (_, access) = get(&app, &cookie, "/api/activity?kind=listen").await;
+    let access: Vec<_> = access["entries"]
         .as_array()
         .unwrap()
         .iter()
@@ -615,8 +615,9 @@ async fn el_registro_de_escuchas_sobrevive_a_la_llamada_y_al_contacto(pool: PgPo
         .unwrap();
 
     let owner = login(&app, "elena").await;
-    let (_, access) = get(&app, &owner, "/api/recording-access").await;
-    assert_eq!(access.as_array().unwrap().len(), 1);
+    let (_, access) = get(&app, &owner, "/api/activity?kind=listen").await;
+    let access = access["entries"].as_array().unwrap();
+    assert_eq!(access.len(), 1);
     assert_eq!(
         (
             &access[0]["person"],
@@ -634,5 +635,71 @@ async fn el_registro_de_escuchas_sobrevive_a_la_llamada_y_al_contacto(pool: PgPo
         .execute(&pool)
         .await;
     assert!(deleted.is_err());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[sqlx::test]
+async fn se_sabe_quien_contesto_cada_tramo(pool: PgPool) {
+    let Pbx { app, dir, log } = pbx(&pool, "quien").await;
+    let answer = |second: u32, leg: u8, call: &str, extension: &str| {
+        let at = 1_797_440_500 + second;
+        format!("{at}.000000|{{\"extra\":\"ANSWER|{leg}|{call}|8001|{extension}\"}}\n")
+    };
+    let text = lines("1.1", &[(0, "started|0"), (0, "ringing|1")])
+        + &answer(5, 1, "1.1", "101")
+        + &lines("1.1", &[(30, "ringing|2")])
+        + &answer(35, 2, "1.1", "102")
+        + &lines("1.1", &[(60, "ended|2")])
+        // Una extensión que no es de nadie: contestada, pero sin nombre.
+        + &lines("2.1", &[(70, "started|0"), (70, "ringing|1")])
+        + &answer(75, 1, "2.1", "199")
+        + &lines("2.1", &[(80, "ended|1")]);
+    std::fs::write(&log, &text).unwrap();
+    catch_up(&pool, &log).await.unwrap();
+    // Leerlo otra vez no cambia nada, aunque la extensión ya sea de otra persona.
+    sqlx::raw_sql(
+        "UPDATE voice_log SET position = 0;
+         UPDATE users SET extension = NULL WHERE extension = '101';
+         UPDATE users SET extension = '101' WHERE email = 'nadia@demo.example';",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    catch_up(&pool, &log).await.unwrap();
+
+    let cookie = login(&app, "lucia").await;
+    let calls = calls(&app, &cookie).await;
+    let people: Vec<_> = calls.iter().map(|call| &call["answered_by"]).collect();
+    assert_eq!(
+        people,
+        [&json!([]), &json!(["Lucía Ferrer", "Marcos Vidal"])]
+    );
+    assert!(calls.iter().all(|call| call["outcome"] == "answered"));
+    let path = format!("/api/calls/{}", calls[1]["id"].as_str().unwrap());
+    let (_, detail) = get(&app, &cookie, &path).await;
+    assert_eq!(
+        detail["answers"],
+        json!([
+            { "leg": 1, "person": "Lucía Ferrer" },
+            { "leg": 2, "person": "Marcos Vidal" },
+        ])
+    );
+    assert_eq!(detail["campaign"], "Google Ads");
+    // Buscar por una persona encuentra las llamadas que contestó.
+    let marcos = login(&app, "marcos").await;
+    let person: uuid::Uuid =
+        sqlx::query_scalar("SELECT id FROM users WHERE email = 'marcos@demo.example'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let (_, found) = get(&app, &marcos, &format!("/api/activity?person={person}")).await;
+    let found = found["entries"].as_array().unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        found[0]["answered_by"],
+        json!(["Lucía Ferrer", "Marcos Vidal"])
+    );
+    // El paciente sigue siendo quien llamó, no la extensión.
+    assert!(calls.iter().all(|call| call["contact"] == "Ana Ejemplo"));
     std::fs::remove_dir_all(dir).unwrap();
 }

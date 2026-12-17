@@ -6,7 +6,6 @@ use axum::{
     http::header,
     response::IntoResponse,
 };
-use chrono::{DateTime, Utc};
 use serde::Serialize;
 use sqlx::PgPool;
 use utoipa::ToSchema;
@@ -118,8 +117,8 @@ pub async fn recording_audio(
     // Primero se anota: si no se puede registrar, no se entrega el audio.
     sqlx::query(
         "INSERT INTO recording_access
-             (recording_id, organization_id, location_id, contact_id, user_id, allowed)
-         VALUES ($1, $2, $3, $4, $5, $6)",
+             (recording_id, organization_id, location_id, contact_id, user_id, allowed, at)
+         VALUES ($1, $2, $3, $4, $5, $6, COALESCE((SELECT now FROM demo_clock), now()))",
     )
     .bind(id)
     .bind(organization_id)
@@ -158,49 +157,6 @@ fn demo_tone() -> Vec<u8> {
     wav.extend(size.to_le_bytes());
     wav.extend(samples.flat_map(i16::to_le_bytes));
     wav
-}
-
-#[derive(Serialize, ToSchema, sqlx::FromRow)]
-pub struct RecordingAccess {
-    id: i64,
-    at: DateTime<Utc>,
-    person: String,
-    location: String,
-    /// Sin nombre: no se sabe quién llamó.
-    contact: Option<String>,
-    /// Un mensaje de voz; si no, una grabación.
-    voicemail: bool,
-    allowed: bool,
-}
-
-#[utoipa::path(get, path = "/api/recording-access", responses(
-    (status = OK, body = Vec<RecordingAccess>),
-    (status = UNAUTHORIZED, body = ErrorBody),
-    (status = FORBIDDEN, body = ErrorBody),
-))]
-pub async fn recording_access(
-    State(pool): State<PgPool>,
-    user: CurrentUser,
-) -> Result<Json<Vec<RecordingAccess>>, AppError> {
-    let scope = user.scope(Permission::SeeRecordingLog)?;
-    let log = sqlx::query_as(
-        "SELECT a.id, a.at, u.name AS person, l.name AS location, c.name AS contact,
-                a.voicemail, a.allowed
-         FROM recording_access a
-         JOIN users u ON u.id = a.user_id
-         LEFT JOIN contacts c ON c.id = a.contact_id
-         JOIN locations l ON l.id = a.location_id
-         WHERE EXISTS (
-             SELECT 1 FROM unnest($1::uuid[], $2::uuid[]) AS s (organization_id, location_id)
-             WHERE s.organization_id = l.organization_id
-               AND (s.location_id IS NULL OR s.location_id = l.id))
-         ORDER BY a.id DESC LIMIT 100",
-    )
-    .bind(scope.organizations)
-    .bind(scope.locations)
-    .fetch_all(&pool)
-    .await?;
-    Ok(Json(log))
 }
 
 #[derive(Serialize, ToSchema, sqlx::FromRow)]

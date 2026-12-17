@@ -1,4 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { Activity } from "./Activity";
+import { CallPath } from "./CallPath";
 import { api, type Schemas } from "./client";
 import { Settings } from "./Settings";
 import { Inbox } from "./Inbox";
@@ -135,7 +137,6 @@ interface Data {
   places?: Schemas["LocationResult"][];
   ledger?: Schemas["Entry"][];
   offers?: Schemas["Offer"][];
-  log?: Schemas["RecordingAccess"][];
   organizations?: Schemas["PlatformOrganization"][];
 }
 
@@ -151,17 +152,16 @@ async function loadData(me: Me): Promise<Data> {
   const owner = roles.has("owner");
   const identity = owner || roles.has("supervisor") || roles.has("reception");
   const results = owner || roles.has("marketing");
-  const [calls, contacts, campaigns, places, ledger, offers, log, organizations] = await Promise.all([
+  const [calls, contacts, campaigns, places, ledger, offers, organizations] = await Promise.all([
     ask(identity, () => api.GET("/api/calls")),
     ask(identity, () => api.GET("/api/contacts")),
     ask(results, () => api.GET("/api/campaigns")),
     ask(results, () => api.GET("/api/locations")),
     ask(owner, () => api.GET("/api/ledger")),
     ask(owner, () => api.GET("/api/offer")),
-    ask(owner, () => api.GET("/api/recording-access")),
     ask(me.is_platform_admin, () => api.GET("/api/platform/organizations")),
   ]);
-  return { calls, contacts, campaigns, places, ledger, offers, log, organizations };
+  return { calls, contacts, campaigns, places, ledger, offers, organizations };
 }
 
 function Workspace({ me, locale, section, tasks, callsEnded, navigate }: WorkspaceProps & { me: Me }) {
@@ -171,6 +171,9 @@ function Workspace({ me, locale, section, tasks, callsEnded, navigate }: Workspa
   // Campaña cuyos movimientos se miran; null es el origen desconocido.
   const [chosen, setChosen] = useState<Chosen | null>(null);
   const [recipient, setRecipient] = useState<Recipient | null>(null);
+  // De quién se mira la actividad; vacío, de todos.
+  const [patient, setPatient] = useState("");
+  const [openCall, setOpenCall] = useState<string | null>(null);
   const t = messages[locale];
   const date = new Intl.DateTimeFormat(dateLocale[locale], {
     dateStyle: "medium",
@@ -191,7 +194,9 @@ function Workspace({ me, locale, section, tasks, callsEnded, navigate }: Workspa
   useEffect(() => {
     void load();
     setActionFailed(false);
+    setOpenCall(null);
     if (section !== "ledger") setChosen(null);
+    if (section !== "activity") setPatient("");
   }, [load, section]);
 
   useEffect(() => {
@@ -210,8 +215,13 @@ function Workspace({ me, locale, section, tasks, callsEnded, navigate }: Workspa
     }
   }
 
+  const someRecorded = data?.calls?.some((row) => row.recorded);
+  const someAnswered = data?.calls?.some((row) => row.answered_by.length > 0);
   // Si todos son de la misma, repetirla en cada fila no dice nada.
   const severalClinics = new Set(data?.contacts?.map(({ location }) => location)).size > 1;
+
+  const owner = me.memberships.some(({ role }) => role === "owner");
+  const seesActivity = owner || me.memberships.some(({ role }) => role === "supervisor");
 
   function write(to: Recipient) {
     setRecipient(to);
@@ -220,6 +230,9 @@ function Workspace({ me, locale, section, tasks, callsEnded, navigate }: Workspa
 
   if (section === "inbox") return <Inbox locale={locale} tasks={tasks} onWrite={write} />;
   if (section === "messages") return <Messages locale={locale} to={recipient} onOpen={setRecipient} onRead={tasks.load} />;
+  if (section === "activity") {
+    return <Activity locale={locale} patient={patient} seesListens={owner} callsEnded={callsEnded} />;
+  }
   if (!data) {
     return failed ? (
       <Failure text={t.accessError} retry={t.retry} onRetry={load} />
@@ -276,25 +289,46 @@ function Workspace({ me, locale, section, tasks, callsEnded, navigate }: Workspa
           main
           title={t.calls}
           empty={t.callsEmpty}
-          head={[t.contact, t.when, t.location, t.dialed, t.outcome, t.attempts, ...(data.calls.some((row) => row.recorded) ? [t.recording] : [])]}
-          numbers={[t.attempts]}
-          rows={data.calls.map((row) => [
-            row.id,
-            <Who name={row.contact} unknown={t.unknownCaller} />,
-            date.format(new Date(row.started_at)),
-            row.location,
-            row.dialed ?? t.simulatedCall,
-            t.outcomes[row.outcome],
-            row.legs,
-            row.recorded && (
-              <audio
-                controls
-                preload="none"
-                aria-label={t.recordingOf(row.contact ?? t.unknownCaller, date.format(new Date(row.started_at)))}
-                src={`/api/calls/${row.id}/recording`}
-              />
-            ),
-          ])}
+          head={[
+            t.contact,
+            t.path.title,
+            t.when,
+            t.location,
+            t.dialed,
+            t.outcome,
+            ...(someAnswered ? [t.answeredBy] : []),
+            ...(someRecorded ? [t.recording] : []),
+          ]}
+          expanded={openCall ? { key: openCall, content: <CallPath id={openCall} locale={locale} /> } : null}
+          rows={data.calls.map((row) => {
+            const name = row.contact ?? t.unknownCaller;
+            const when = date.format(new Date(row.started_at));
+            return [
+              row.id,
+              <Who name={row.contact} unknown={t.unknownCaller} />,
+              <button
+                type="button"
+                className="action quiet"
+                aria-expanded={openCall === row.id}
+                aria-label={t.path.of(name, when)}
+                onClick={() => setOpenCall(openCall === row.id ? null : row.id)}
+              >
+                {t.see}
+              </button>,
+              when,
+              row.location,
+              row.dialed ?? t.simulatedCall,
+              t.outcomes[row.outcome],
+              ...(someAnswered ? [[...new Set(row.answered_by)].join(", ")] : []),
+              ...(someRecorded
+                ? [
+                    row.recorded && (
+                      <audio controls preload="none" aria-label={t.recordingOf(name, when)} src={`/api/calls/${row.id}/recording`} />
+                    ),
+                  ]
+                : []),
+            ];
+          })}
         />
       )}
       {section === "contacts" && data.contacts && (
@@ -306,6 +340,7 @@ function Workspace({ me, locale, section, tasks, callsEnded, navigate }: Workspa
             t.name,
             t.phone,
             t.message,
+            ...(seesActivity ? [t.activity] : []),
             ...(severalClinics ? [t.location] : []),
             t.campaign,
             t.notes,
@@ -324,6 +359,21 @@ function Workspace({ me, locale, section, tasks, callsEnded, navigate }: Workspa
             >
               {t.write}
             </button>,
+            ...(seesActivity
+              ? [
+                  <button
+                    type="button"
+                    className="action quiet"
+                    aria-label={t.activityOf(row.name)}
+                    onClick={() => {
+                      setPatient(row.name);
+                      navigate(SECTIONS.activity);
+                    }}
+                  >
+                    {t.see}
+                  </button>,
+                ]
+              : []),
             ...(severalClinics ? [row.location] : []),
             row.campaign ?? t.unknownSource,
             row.notes,
@@ -341,24 +391,6 @@ function Workspace({ me, locale, section, tasks, callsEnded, navigate }: Workspa
         />
       )}
       {section === "settings" && <Settings locale={locale} />}
-      {section === "recordingLog" && data.log && (
-        <Table
-          main
-          title={t.recordingLog}
-          help={t.recordingLogHelp}
-          empty={t.recordingLogEmpty}
-          head={[t.when, t.person, t.audio, t.contact, t.location, t.result]}
-          rows={data.log.map((row) => [
-            String(row.id),
-            date.format(new Date(row.at)),
-            row.person,
-            row.voicemail ? t.voicemail : t.recording,
-            <Who name={row.contact} unknown={t.unknownCaller} />,
-            row.location,
-            row.allowed ? t.allowed : t.denied,
-          ])}
-        />
-      )}
     </>
   );
 }

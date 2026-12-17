@@ -64,6 +64,7 @@ struct Step {
     /// Identificador de la llamada en la centralita; también es el nombre del mensaje de voz.
     call: String,
     dialed: String,
+    /// El teléfono de quien llama; en «ANSWER», la extensión que contesta.
     caller: String,
 }
 
@@ -422,6 +423,22 @@ async fn save(tx: &mut PgConnection, step: &Step) -> Result<()> {
     .bind(phone_number(&step.caller))
     .execute(&mut *tx)
     .await?;
+    if let EventKind::Answered { leg } = step.kind {
+        // Si la extensión cambia después de manos, aquí sigue quien contestó.
+        sqlx::query(
+            "INSERT INTO call_answers (call_id, leg, user_id)
+             SELECT $1, $2, u.id FROM users u
+             WHERE u.extension = $3 AND EXISTS (
+                 SELECT 1 FROM memberships WHERE user_id = u.id AND organization_id = $4)
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(id)
+        .bind(i16::from(leg))
+        .bind(&step.caller)
+        .bind(organization_id)
+        .execute(&mut *tx)
+        .await?;
+    }
     if step.kind == EventKind::Recorded {
         // Si nadie llegó a contestar, el archivo está vacío.
         sqlx::query(
@@ -640,8 +657,8 @@ async fn audio(
     // Primero se anota: si no se puede registrar, no se entrega el audio.
     sqlx::query(
         "INSERT INTO recording_access
-             (call_id, organization_id, location_id, contact_id, user_id, allowed, voicemail)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+             (call_id, organization_id, location_id, contact_id, user_id, allowed, voicemail, at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE((SELECT now FROM demo_clock), now()))",
     )
     .bind(id)
     .bind(organization_id)

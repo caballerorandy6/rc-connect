@@ -131,7 +131,14 @@ test("suenan dos puestos, contesta uno, cambia de pantalla y pasa la llamada", a
   await goTo(marcos, "Llamadas");
   const calls = marcos.getByRole("region", { name: "Llamadas", exact: true }).getByRole("row");
   await expect(calls).toHaveCount(2);
-  for (const text of ["Ana Ejemplo", "8001", "Contestada", "2"]) await expect(calls.nth(1)).toContainText(text);
+  for (const text of ["Ana Ejemplo", "8001", "Contestada", "Lucía Ferrer, Marcos Vidal"]) {
+    await expect(calls.nth(1)).toContainText(text);
+  }
+  await calls.nth(1).getByRole("button", { name: /Ver el recorrido/ }).click();
+  const path = marcos.getByRole("list", { name: "Recorrido" });
+  for (const text of ["Contesta Lucía Ferrer", "Lucía Ferrer pasa la llamada", "Contesta Marcos Vidal"]) {
+    await expect(path).toContainText(text);
+  }
 });
 
 /** Cierra las sesiones que queden en otras pestañas del equipo: su teléfono contaría como conectado. */

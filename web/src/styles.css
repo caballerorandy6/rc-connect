@@ -188,6 +188,7 @@ main {
 
 .table,
 .file,
+.day-log,
 .settings fieldset,
 .handset {
   --quiet: #e4e8ee;
@@ -1178,6 +1179,122 @@ main > .action {
   gap: 1rem;
   padding-top: 1.5rem;
   border-top: 1px solid var(--line);
+}
+
+/* ---------- Actividad ---------- */
+
+.filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(9.5rem, 100%), 1fr));
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.day-log {
+  margin-top: 1.5rem;
+}
+
+.day-log h2::first-letter {
+  text-transform: uppercase;
+}
+
+.day-log > ol,
+.path {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.day-log > ol {
+  margin-top: 0.5rem;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.day-log > ol > li {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  min-height: 3.75rem;
+  padding: 0.5rem 1rem;
+}
+
+.day-log > ol > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.day-log p {
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+
+.day-log small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.day-log time,
+.path time {
+  color: var(--muted);
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.path {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius);
+  background: var(--ground);
+}
+
+.day-log .path {
+  grid-column: 1 / -1;
+  margin-block: 0.25rem 0.5rem;
+}
+
+.path li {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  gap: 0.5rem;
+  line-height: 1.3;
+}
+
+.path span {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.expanded:is(tr) {
+  border-top: 0;
+}
+
+.expanded:is(tr):hover {
+  background: none;
+}
+
+.expanded > td:is(:first-child, :last-child) {
+  display: table-cell;
+  padding: 0 1rem 0.75rem;
+  font-weight: 400;
+  text-align: start;
+}
+
+@media (max-width: 32rem) {
+  .day-log > ol > li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .day-log > ol > li > time {
+    grid-column: 1 / -1;
+  }
+
+  .path li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
 }
 
 /* ---------- Ajustes ---------- */

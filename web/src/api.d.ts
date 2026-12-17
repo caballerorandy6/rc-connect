@@ -4,6 +4,22 @@
  */
 
 export interface paths {
+    "/api/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["activity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/calls": {
         parameters: {
             query?: never;
@@ -539,22 +555,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/recording-access": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["recording_access"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/recordings/{id}/audio": {
         parameters: {
             query?: never;
@@ -649,6 +649,23 @@ export interface components {
             action: "dismiss";
             reason: string;
         };
+        Activity: {
+            /** @description De lo más reciente a lo más antiguo. */
+            entries: components["schemas"]["ActivityEntry"][];
+            locations: components["schemas"]["Choice"][];
+            /** @description Hay más de las que caben: conviene filtrar. */
+            more: boolean;
+            people: components["schemas"]["Choice"][];
+        };
+        ActivityEntry: components["schemas"]["What"] & {
+            /** Format: date-time */
+            at: string;
+            contact?: string | null;
+            id: string;
+            location: string;
+            /** @description Quién lo hizo. Vacío si fue el paciente. */
+            person?: string | null;
+        };
         AdvanceClock: {
             /** Format: int64 */
             seconds: number;
@@ -656,6 +673,8 @@ export interface components {
         /** @enum {string} */
         AttemptResult: "contacted" | "no_answer" | "busy" | "voicemail";
         Call: {
+            /** @description Quién contestó, en orden. Vacío si no contestó nadie o no se sabe quién. */
+            answered_by: string[];
             /** @description Sin nombre: no se sabe quién llamó. */
             contact?: string | null;
             /** @description El número que se marcó al principio. Vacío en las llamadas simuladas. */
@@ -674,7 +693,15 @@ export interface components {
             /** Format: date-time */
             started_at: string;
         };
+        CallAnswer: {
+            /** Format: int32 */
+            leg: number;
+            person: string;
+        };
         CallDetail: components["schemas"]["Call"] & {
+            /** @description Quién contestó cada tramo, si se sabe. */
+            answers: components["schemas"]["CallAnswer"][];
+            campaign?: string | null;
             events: components["schemas"]["Event"][];
         };
         Campaign: {
@@ -708,6 +735,14 @@ export interface components {
              * @description Vacío: no se sabe. Cero: se sabe que no se gastó.
              */
             spend_cents?: number | null;
+        };
+        /** @enum {string} */
+        Changed: "record_on" | "record_off" | "menu_on" | "menu_off" | "hours" | "closed_days";
+        /** @description Una opción de un filtro. */
+        Choice: {
+            /** Format: uuid */
+            id: string;
+            name: string;
         };
         Clinic: components["schemas"]["PhoneSettings"] & {
             /** Format: uuid */
@@ -1042,19 +1077,6 @@ export interface components {
          * @enum {string}
          */
         Reason: "overdue" | "left_message" | "called_again" | "after_hours";
-        RecordingAccess: {
-            allowed: boolean;
-            /** Format: date-time */
-            at: string;
-            /** @description Sin nombre: no se sabe quién llamó. */
-            contact?: string | null;
-            /** Format: int64 */
-            id: number;
-            location: string;
-            person: string;
-            /** @description Un mensaje de voz; si no, una grabación. */
-            voicemail: boolean;
-        };
         /** @enum {string} */
         Role: "owner" | "supervisor" | "reception" | "marketing";
         /** @enum {string} */
@@ -1192,6 +1214,43 @@ export interface components {
             /** Format: uuid */
             call_id: string;
         };
+        /** @description Sin el contenido de los mensajes ni de las notas: solo que los hubo. */
+        What: {
+            answered_by: string[];
+            /** Format: uuid */
+            call_id: string;
+            /** @enum {string} */
+            kind: "call";
+            outcome: components["schemas"]["Outcome"];
+            /**
+             * Format: int32
+             * @description Vacío mientras está en curso.
+             */
+            seconds?: number | null;
+        } | {
+            change: components["schemas"]["TaskChange"];
+            /** @enum {string} */
+            kind: "task";
+        } | {
+            /** Format: uuid */
+            call_id: string;
+            /** @enum {string} */
+            kind: "correction";
+            outcome: components["schemas"]["Outcome"];
+            reason: string;
+        } | {
+            /** @enum {string} */
+            kind: "message";
+        } | {
+            allowed: boolean;
+            /** @enum {string} */
+            kind: "listen";
+            voicemail: boolean;
+        } | {
+            changed: components["schemas"]["Changed"][];
+            /** @enum {string} */
+            kind: "settings";
+        };
     };
     responses: never;
     parameters: never;
@@ -1201,6 +1260,47 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    activity: {
+        parameters: {
+            query?: {
+                kind?: "call" | "task" | "correction" | "message" | "listen" | "settings";
+                location?: string;
+                person?: string;
+                /** @description Parte del nombre del paciente. */
+                contact?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Activity"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     calls: {
         parameters: {
             query?: never;
@@ -2383,41 +2483,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlatformOrganization"][];
-                };
-            };
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    recording_access: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RecordingAccess"][];
                 };
             };
             401: {

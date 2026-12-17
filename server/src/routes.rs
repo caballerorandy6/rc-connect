@@ -21,7 +21,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
 
 use crate::{
-    auth, call_log, clock,
+    activity, auth, call_log, clock,
     error::{AppError, ErrorBody},
     finance, inbox, monitoring, records, seed, settings, texting,
     voice::{self, Voice},
@@ -232,7 +232,7 @@ fn api(demo_mode: bool) -> OpenApiRouter<AppState> {
         .routes(routes!(finance::offer))
         .routes(routes!(finance::set_cost))
         .routes(routes!(records::recording_audio))
-        .routes(routes!(records::recording_access))
+        .routes(routes!(activity::activity))
         .routes(routes!(records::platform_organizations))
         .routes(routes!(call_log::calls))
         .routes(routes!(call_log::call))

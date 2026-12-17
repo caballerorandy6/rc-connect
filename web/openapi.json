@@ -9,6 +9,85 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/activity": {
+      "get": {
+        "operationId": "activity",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "call",
+                "task",
+                "correction",
+                "message",
+                "listen",
+                "settings"
+              ]
+            }
+          },
+          {
+            "name": "location",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "person",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "contact",
+            "in": "query",
+            "description": "Parte del nombre del paciente.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/calls": {
       "get": {
         "operationId": "calls",
@@ -1300,43 +1379,6 @@
         }
       }
     },
-    "/api/recording-access": {
-      "get": {
-        "operationId": "recording_access",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/RecordingAccess"
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/recordings/{id}/audio": {
       "get": {
         "operationId": "recording_audio",
@@ -1681,6 +1723,80 @@
           }
         ]
       },
+      "Activity": {
+        "type": "object",
+        "required": [
+          "entries",
+          "more",
+          "people",
+          "locations"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityEntry"
+            },
+            "description": "De lo más reciente a lo más antiguo."
+          },
+          "locations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            }
+          },
+          "more": {
+            "type": "boolean",
+            "description": "Hay más de las que caben: conviene filtrar."
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            }
+          }
+        }
+      },
+      "ActivityEntry": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/What"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "at",
+              "location"
+            ],
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "contact": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "location": {
+                "type": "string"
+              },
+              "person": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Quién lo hizo. Vacío si fue el paciente."
+              }
+            }
+          }
+        ]
+      },
       "AdvanceClock": {
         "type": "object",
         "required": [
@@ -1713,9 +1829,17 @@
           "outcome",
           "original_outcome",
           "legs",
+          "answered_by",
           "recorded"
         ],
         "properties": {
+          "answered_by": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Quién contestó, en orden. Vacío si no contestó nadie o no se sabe quién."
+          },
           "contact": {
             "type": [
               "string",
@@ -1764,6 +1888,22 @@
           }
         }
       },
+      "CallAnswer": {
+        "type": "object",
+        "required": [
+          "leg",
+          "person"
+        ],
+        "properties": {
+          "leg": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "person": {
+            "type": "string"
+          }
+        }
+      },
       "CallDetail": {
         "allOf": [
           {
@@ -1772,9 +1912,23 @@
           {
             "type": "object",
             "required": [
-              "events"
+              "events",
+              "answers"
             ],
             "properties": {
+              "answers": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CallAnswer"
+                },
+                "description": "Quién contestó cada tramo, si se sabe."
+              },
+              "campaign": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "events": {
                 "type": "array",
                 "items": {
@@ -1852,6 +2006,34 @@
             ],
             "format": "int64",
             "description": "Vacío: no se sabe. Cero: se sabe que no se gastó."
+          }
+        }
+      },
+      "Changed": {
+        "type": "string",
+        "enum": [
+          "record_on",
+          "record_off",
+          "menu_on",
+          "menu_off",
+          "hours",
+          "closed_days"
+        ]
+      },
+      "Choice": {
+        "type": "object",
+        "description": "Una opción de un filtro.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -2998,47 +3180,6 @@
           "after_hours"
         ]
       },
-      "RecordingAccess": {
-        "type": "object",
-        "required": [
-          "id",
-          "at",
-          "person",
-          "location",
-          "voicemail",
-          "allowed"
-        ],
-        "properties": {
-          "allowed": {
-            "type": "boolean"
-          },
-          "at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "contact": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Sin nombre: no se sabe quién llamó."
-          },
-          "id": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "location": {
-            "type": "string"
-          },
-          "person": {
-            "type": "string"
-          },
-          "voicemail": {
-            "type": "boolean",
-            "description": "Un mensaje de voz; si no, una grabación."
-          }
-        }
-      },
       "Role": {
         "type": "string",
         "enum": [
@@ -3492,6 +3633,152 @@
             "format": "uuid"
           }
         }
+      },
+      "What": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "call_id",
+              "outcome",
+              "answered_by",
+              "kind"
+            ],
+            "properties": {
+              "answered_by": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "call_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "call"
+                ]
+              },
+              "outcome": {
+                "$ref": "#/components/schemas/Outcome"
+              },
+              "seconds": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "Vacío mientras está en curso."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "change",
+              "kind"
+            ],
+            "properties": {
+              "change": {
+                "$ref": "#/components/schemas/TaskChange"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "task"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "call_id",
+              "outcome",
+              "reason",
+              "kind"
+            ],
+            "properties": {
+              "call_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "correction"
+                ]
+              },
+              "outcome": {
+                "$ref": "#/components/schemas/Outcome"
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Sin persona: lo escribió el paciente.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "message"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "voicemail",
+              "allowed",
+              "kind"
+            ],
+            "properties": {
+              "allowed": {
+                "type": "boolean"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "listen"
+                ]
+              },
+              "voicemail": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "changed",
+              "kind"
+            ],
+            "properties": {
+              "changed": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Changed"
+                }
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "settings"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Sin el contenido de los mensajes ni de las notas: solo que los hubo."
       }
     }
   }
