@@ -154,6 +154,19 @@ pub async fn reset(pool: &PgPool) -> Result<()> {
                 .bind(location)
                 .execute(&mut *tx)
                 .await?;
+            // De lunes a viernes de 8 a 18, y el sábado hasta las 13.
+            sqlx::query(
+                "INSERT INTO opening_hours (location_id, weekday, opens, closes)
+                 SELECT $1, day, '08:00', CASE WHEN day = 6 THEN time '13:00' ELSE '18:00' END
+                 FROM generate_series(1, 6) AS day",
+            )
+            .bind(location_id(number, index))
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query("INSERT INTO closed_days (location_id, day) VALUES ($1, '2026-12-25')")
+                .bind(location_id(number, index))
+                .execute(&mut *tx)
+                .await?;
             seed_contacts(&mut tx, number, index).await?;
             let (current, proposed) = monthly_cost(number, index as i64);
             sqlx::query(

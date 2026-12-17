@@ -34,7 +34,9 @@ export const task = (changes: Partial<Schemas["Task"]> = {}): Schemas["Task"] =>
   can_release: false,
   opened_at: "2026-12-16T15:00:00Z",
   due_at: "2026-12-16T15:15:00Z",
-  has_voicemail: false,
+  calls: 1,
+  last_call_at: "2026-12-16T15:00:00Z",
+  voicemails: [],
   ...changes,
 });
 

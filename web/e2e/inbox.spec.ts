@@ -118,6 +118,15 @@ test("dirección suelta la tarea de otra persona para que no se quede atascada",
   await expect(page.getByRole("button", { name: "Tomar la llamada de Ana Ejemplo" })).toBeVisible();
 });
 
+test("quien llama dos veces sin respuesta sale una sola vez", async ({ page, request }) => {
+  for (let morning = 0; morning < 2; morning++) expect((await request.post("/api/demo/morning")).ok()).toBe(true);
+  await enterAs(page, "Lucía Ferrer");
+  const luis = tasks(page).filter({ hasText: "Luis Muestra" });
+  await expect(luis).toHaveCount(1);
+  await expect(luis).toContainText("Llamó 2 veces");
+  await checkPage(page);
+});
+
 test("abrir otra ficha no toma la llamada, y la del trabajo en curso no cambia sola", async ({ page, request }) => {
   await simulate(request, "voicemail");
   await enterAs(page, "Lucía Ferrer");

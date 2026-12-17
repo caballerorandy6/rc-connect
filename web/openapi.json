@@ -253,6 +253,108 @@
         }
       }
     },
+    "/api/clinics": {
+      "get": {
+        "operationId": "clinics",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Clinic"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/clinics/{id}": {
+      "put": {
+        "operationId": "set_clinic",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/contacts": {
       "get": {
         "operationId": "contacts",
@@ -1485,6 +1587,48 @@
           }
         }
       },
+      "Clinic": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PhoneSettings"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "location",
+              "open_now"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "location": {
+                "type": "string"
+              },
+              "number": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Vacío: esta clínica todavía no tiene un número en la centralita."
+              },
+              "open_now": {
+                "type": "boolean"
+              },
+              "opens_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "Cuándo vuelve a abrir, si está cerrada."
+              }
+            }
+          }
+        ]
+      },
       "ClinicOffer": {
         "type": "object",
         "required": [
@@ -1797,6 +1941,39 @@
                 "enum": [
                   "started"
                 ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "La clínica estaba cerrada: no suena en ningún puesto.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "closed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "topic",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "menu_chosen"
+                ]
+              },
+              "topic": {
+                "$ref": "#/components/schemas/Topic"
               }
             }
           },
@@ -2235,6 +2412,31 @@
           }
         }
       },
+      "OpenDay": {
+        "type": "object",
+        "required": [
+          "weekday",
+          "opens",
+          "closes"
+        ],
+        "properties": {
+          "closes": {
+            "type": "string",
+            "example": "18:00"
+          },
+          "opens": {
+            "type": "string",
+            "example": "08:00"
+          },
+          "weekday": {
+            "type": "integer",
+            "format": "int32",
+            "description": "De lunes (1) a domingo (7).",
+            "maximum": 7,
+            "minimum": 1
+          }
+        }
+      },
       "Organization": {
         "type": "object",
         "required": [
@@ -2370,6 +2572,35 @@
           }
         }
       },
+      "PhoneSettings": {
+        "type": "object",
+        "required": [
+          "days",
+          "closed_days",
+          "menu"
+        ],
+        "properties": {
+          "closed_days": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "uniqueItems": true
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpenDay"
+            },
+            "description": "Los días que abre. Vacío: sin horario, siempre suena."
+          },
+          "menu": {
+            "type": "boolean",
+            "description": "Ofrece «citas» y «facturación» antes de sonar."
+          }
+        }
+      },
       "PlatformOrganization": {
         "type": "object",
         "required": [
@@ -2419,7 +2650,8 @@
         "enum": [
           "overdue",
           "left_message",
-          "called_again"
+          "called_again",
+          "after_hours"
         ]
       },
       "RecordingAccess": {
@@ -2594,7 +2826,9 @@
           "can_release",
           "opened_at",
           "due_at",
-          "has_voicemail"
+          "calls",
+          "last_call_at",
+          "voicemails"
         ],
         "properties": {
           "appointment_at": {
@@ -2613,6 +2847,11 @@
           "call_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "calls": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cuántas veces llamó sin que nadie contestara, contando la primera."
           },
           "campaign": {
             "type": [
@@ -2635,12 +2874,12 @@
             "type": "string",
             "format": "date-time"
           },
-          "has_voicemail": {
-            "type": "boolean",
-            "description": "Hay un mensaje de voz que se puede escuchar."
-          },
           "kind": {
             "$ref": "#/components/schemas/TaskKind"
+          },
+          "last_call_at": {
+            "type": "string",
+            "format": "date-time"
           },
           "location": {
             "type": "string"
@@ -2680,10 +2919,28 @@
               "null"
             ],
             "format": "int64",
-            "description": "Segundos desde que se perdió la llamada."
+            "description": "Segundos desde que se perdió la primera llamada."
           },
           "status": {
             "$ref": "#/components/schemas/TaskStatus"
+          },
+          "topic": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Topic",
+                "description": "Lo último que eligió en el menú."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "voicemails": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Voicemail"
+            },
+            "description": "El más reciente primero."
           }
         }
       },
@@ -2782,7 +3039,16 @@
           "open",
           "booked",
           "dismissed",
+          "joined",
           "answered"
+        ]
+      },
+      "Topic": {
+        "type": "string",
+        "description": "Lo que elige quien llama en el menú.",
+        "enum": [
+          "appointments",
+          "billing"
         ]
       },
       "Unreached": {
@@ -2802,6 +3068,24 @@
           "pending",
           "pays_more"
         ]
+      },
+      "Voicemail": {
+        "type": "object",
+        "description": "Un mensaje de voz que se puede escuchar.",
+        "required": [
+          "call_id",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "call_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
       }
     }
   }

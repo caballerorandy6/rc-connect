@@ -38,6 +38,7 @@ services:
     volumes:
       - eventos:/voz/eventos:ro
       - mensajes:/voz/mensajes:ro
+      - horarios:/voz/horarios
     depends_on:
       db:
         condition: service_healthy
@@ -52,6 +53,7 @@ services:
     volumes:
       - eventos:/var/log/asterisk/cel-custom
       - mensajes:/var/spool/asterisk/mensajes
+      - horarios:/var/spool/asterisk/horarios:ro
     networks:
       voz:
         ipv4_address: 172.28.6.10
@@ -84,6 +86,7 @@ volumes:
   db:
   eventos:
   mensajes:
+  horarios:
 
 networks:
   voz:

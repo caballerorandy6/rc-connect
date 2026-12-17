@@ -188,6 +188,7 @@ main {
 
 .table,
 .file,
+.hours fieldset,
 .handset {
   --quiet: #e4e8ee;
   --quiet-strong: #d3d9e2;
@@ -1118,6 +1119,129 @@ main > .action {
   align-items: end;
   max-width: 64rem;
   margin-top: 1.5rem;
+}
+
+/* ---------- Horario ---------- */
+
+.hours,
+.hours form {
+  display: grid;
+  gap: 1.5rem;
+  max-width: 40rem;
+}
+
+.hours {
+  margin-top: 1rem;
+}
+
+.hours .now {
+  font-size: 1.1875rem;
+  font-weight: 600;
+}
+
+.hours fieldset {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  margin: 0;
+  padding: 1.25rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.hours legend {
+  float: left;
+  padding: 0;
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+}
+
+.check input {
+  flex: none;
+  width: 1.375rem;
+  min-height: 1.375rem;
+}
+
+.day {
+  display: grid;
+  grid-template-columns: minmax(8.5rem, 1fr) 8.5rem 1rem 8.5rem;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.day .name::first-letter {
+  text-transform: uppercase;
+}
+
+.day > span {
+  text-align: center;
+}
+
+.day .shut {
+  grid-column: 2 / -1;
+  color: var(--muted);
+  text-align: left;
+}
+
+.dates {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dates li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.hours .add {
+  display: flex;
+  align-items: end;
+  gap: 0.5rem;
+}
+
+.hours .save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+@media (max-width: 32rem) {
+  .day {
+    grid-template-columns: minmax(0, 1fr) 1rem minmax(0, 1fr);
+  }
+
+  .day .check,
+  .day .shut {
+    grid-column: 1 / -1;
+  }
+
+  .day input[type="time"] {
+    padding-inline: 0.5rem;
+  }
+
+  .day input::-webkit-calendar-picker-indicator {
+    margin-left: 0;
+  }
+}
+
+.keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
 }
 
 /* ---------- Entrada, control de la demo y teléfono del paciente ---------- */

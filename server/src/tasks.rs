@@ -48,20 +48,24 @@ impl TaskKind {
 pub enum Reason {
     Overdue,
     LeftMessage,
-    /// La misma persona tiene otra tarea abierta.
+    /// La misma persona llamó más de una vez sin que nadie contestara.
     CalledAgain,
+    /// Llamó con la clínica cerrada.
+    AfterHours,
 }
 
 pub fn reasons(
     due_at: DateTime<Utc>,
-    outcome: Outcome,
+    left_message: bool,
     called_again: bool,
+    after_hours: bool,
     now: DateTime<Utc>,
 ) -> Vec<Reason> {
     [
         (due_at <= now, Reason::Overdue),
-        (outcome == Outcome::Voicemail, Reason::LeftMessage),
+        (left_message, Reason::LeftMessage),
         (called_again, Reason::CalledAgain),
+        (after_hours, Reason::AfterHours),
     ]
     .into_iter()
     .filter_map(|(applies, reason)| applies.then_some(reason))
@@ -192,11 +196,16 @@ mod tests {
     fn explica_por_que_una_tarea_es_prioritaria() {
         let now = clock::start();
         let later = now + TimeDelta::seconds(1);
-        assert_eq!(reasons(later, Outcome::Missed, false, now), []);
-        assert_eq!(reasons(now, Outcome::Missed, false, now), [Reason::Overdue]);
+        assert_eq!(reasons(later, false, false, false, now), []);
+        assert_eq!(reasons(now, false, false, false, now), [Reason::Overdue]);
         assert_eq!(
-            reasons(now, Outcome::Voicemail, true, now),
-            [Reason::Overdue, Reason::LeftMessage, Reason::CalledAgain]
+            reasons(now, true, true, true, now),
+            [
+                Reason::Overdue,
+                Reason::LeftMessage,
+                Reason::CalledAgain,
+                Reason::AfterHours
+            ]
         );
     }
 

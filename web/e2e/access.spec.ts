@@ -7,8 +7,8 @@ test.beforeEach(async ({ request }) => {
 
 const views = {
   "Alex Prado": ["Empresas"],
-  "Elena Duarte": ["Por llamar", "Llamadas", "Contactos", "Resultados", "Movimientos", "Oferta por clínica", "Acceso a grabaciones"],
-  "Marcos Vidal": ["Por llamar", "Llamadas", "Contactos"],
+  "Elena Duarte": ["Por llamar", "Llamadas", "Contactos", "Horario", "Resultados", "Movimientos", "Oferta por clínica", "Acceso a grabaciones"],
+  "Marcos Vidal": ["Por llamar", "Llamadas", "Contactos", "Horario"],
   "Lucía Ferrer": ["Por llamar", "Llamadas", "Contactos"],
   "Nadia Soto": ["Resultados"],
 };

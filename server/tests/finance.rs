@@ -188,8 +188,11 @@ async fn las_llamadas_cuadran_por_campana_y_por_sede(pool: PgPool) {
     assert_eq!((sum(&campaigns, "calls"), sum(&places, "calls")), (51, 51));
     assert_eq!(sum(&campaigns, "lost_calls"), sum(&places, "lost_calls"));
     let pending = sum(&places, "lost_calls") + sum(&places, "unconfirmed_calls");
-    assert_eq!(sum(&places, "open_tasks"), pending);
-    assert_eq!(inbox["tasks"].as_array().unwrap().len() as i64, pending);
+    assert_eq!(sum(&inbox["tasks"], "calls"), pending);
+    assert_eq!(
+        sum(&places, "open_tasks"),
+        inbox["tasks"].as_array().unwrap().len() as i64
+    );
 
     let other = login(&app, "jordan").await;
     let (_, places) = get(&app, &other, "/api/locations").await;

@@ -13,6 +13,8 @@ Asterisk holds the call routes and never asks the application where to ring. It 
 
 If the application stops, calls still ring, connect and reach voicemail. When it returns, it continues from the last position it read. That position is saved in the same transaction as the events, so a crash cannot skip or repeat a step.
 
+Opening hours follow the same idea. The server writes one small file per phone number with the next 60 days of opening times, and Asterisk reads it on each call. If the file is missing or out of date, the phone rings: a call at the wrong time is better than a lost one.
+
 If Asterisk restarts in the middle of a call, it logs the restart. The server closes the interrupted calls and puts those patients in the recovery inbox.
 
 ## Events first, outcome second

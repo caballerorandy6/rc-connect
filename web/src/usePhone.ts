@@ -8,6 +8,8 @@ export interface Call {
   peer: string;
   /** Número que marcó quien llama, si viene de fuera. */
   dialed: string | null;
+  /** Lo que eligió en el menú. */
+  topic: string | null;
   active: boolean;
   muted: boolean;
   held: boolean;
@@ -103,6 +105,7 @@ export function usePhone(
         incoming: next.direction === "incoming",
         peer: next.remote_identity?.uri.user ?? "",
         dialed: request.getHeader("X-RC-Dialed")?.toString() || null,
+        topic: request.getHeader("X-RC-Topic")?.toString() || null,
         active: false,
         muted: false,
         held: false,
@@ -173,6 +176,7 @@ export function usePhone(
       transferring.current = false;
       session.current?.terminate();
     },
+    press: (key: string) => session.current?.sendDTMF(key, { transportType: JsSIP.C.DTMF_TRANSPORT.RFC2833 }),
     toggleMute: () =>
       session.current?.isMuted().audio ? session.current.unmute({ audio: true }) : session.current?.mute({ audio: true }),
     toggleHold: () =>

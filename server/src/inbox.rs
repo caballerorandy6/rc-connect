@@ -16,9 +16,11 @@ use uuid::Uuid;
 use crate::{
     access::{Permission, manages},
     auth::CurrentUser,
-    calls::{Outcome, Summary},
+    call_log::CallRef,
+    calls::{Outcome, Summary, Topic},
     clock,
     error::{AppError, ErrorBody},
+    hours,
     tasks::{Action, Actor, AttemptResult, Reason, TaskKind, check, reasons},
 };
 
@@ -59,64 +61,157 @@ async fn add_event(
     Ok(())
 }
 
+/// Dos llamadas de la misma persona a la vez se tratan una detrás de otra, para que no abran dos tareas.
+/// Hay que pedir el turno antes de bloquear ninguna tarea.
+pub async fn lock_person(tx: &mut PgConnection, call_id: Uuid) -> sqlx::Result<()> {
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended(k.location_id::text || COALESCE(k.contact_id::text, v.caller), 0))
+         FROM calls k LEFT JOIN voice_calls v ON v.call_id = k.id
+         WHERE k.id = $1 AND COALESCE(k.contact_id::text, v.caller) IS NOT NULL",
+    )
+    .bind(call_id)
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+/// La tarea que esa persona ya tiene abierta en la misma sede. De un desconocido solo se sabe el teléfono.
+async fn open_task_of_same_person(
+    tx: &mut PgConnection,
+    call_id: Uuid,
+) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT t.call_id
+         FROM calls me
+         LEFT JOIN voice_calls mine ON mine.call_id = me.id
+         JOIN calls k ON k.location_id = me.location_id AND k.id <> me.id
+         JOIN tasks t ON t.call_id = k.id AND t.status = 'open' AND t.kind = 'callback'
+         LEFT JOIN voice_calls v ON v.call_id = k.id
+         WHERE me.id = $1
+           AND (k.contact_id = me.contact_id
+                OR me.contact_id IS NULL AND k.contact_id IS NULL AND v.caller = mine.caller)
+         ORDER BY t.opened_at, t.call_id LIMIT 1 FOR UPDATE OF t",
+    )
+    .bind(call_id)
+    .fetch_optional(tx)
+    .await
+}
+
+/// Se cerró la tarea principal, pero hay otra llamada perdida sin devolver: ocupa su lugar, con su responsable.
+async fn promote_next(tx: &mut PgConnection, closed: Uuid) -> sqlx::Result<()> {
+    let next: Option<(Uuid, DateTime<Utc>, Outcome)> = sqlx::query_as(
+        "UPDATE tasks t SET status = 'open', closed_at = NULL, part_of = NULL,
+                assignee_id = (SELECT assignee_id FROM tasks WHERE call_id = $1)
+         FROM calls k
+         WHERE k.id = t.call_id AND t.call_id = (
+             SELECT call_id FROM tasks WHERE part_of = $1 AND status = 'joined'
+             ORDER BY opened_at, call_id LIMIT 1)
+         RETURNING t.call_id, t.opened_at, k.outcome",
+    )
+    .bind(closed)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((next, opened_at, outcome)) = next else {
+        return Ok(());
+    };
+    // La cerrada también queda unida: así no se pierde lo que ya se había hecho.
+    sqlx::query("UPDATE tasks SET part_of = $2 WHERE part_of = $1 OR call_id = $1")
+        .bind(closed)
+        .bind(next)
+        .execute(&mut *tx)
+        .await?;
+    let change = TaskChange::System(SystemChange::Opened { outcome });
+    add_event(tx, next, opened_at, None, &change).await
+}
+
 /// Ajusta la tarea al resultado de la llamada, en su misma transacción.
 /// Nunca borra la tarea, su responsable ni su historial.
 pub async fn sync(
     tx: &mut PgConnection,
-    call_id: Uuid,
+    call: &CallRef,
     summary: &Summary,
     at: DateTime<Utc>,
-) -> sqlx::Result<()> {
+) -> anyhow::Result<()> {
+    let call_id = call.id;
     let Some(opened_at) = summary.ended_at else {
         return Ok(());
     };
     let outcome = summary.outcome;
+    lock_person(tx, call_id).await?;
+    let status: Option<String> =
+        sqlx::query_scalar("SELECT status FROM tasks WHERE call_id = $1 FOR UPDATE")
+            .bind(call_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let status = status.as_deref();
+
     let Some(kind) = TaskKind::for_outcome(outcome) else {
-        let closed = sqlx::query(
-            "UPDATE tasks SET status = 'answered', closed_at = $2 WHERE call_id = $1 AND status = 'open'",
-        )
-        .bind(call_id)
-        .bind(at)
-        .execute(&mut *tx)
-        .await?;
-        if closed.rows_affected() > 0 {
-            let change = TaskChange::System(SystemChange::Answered);
-            add_event(tx, call_id, at, None, &change).await?;
+        if !matches!(status, Some("open" | "joined")) {
+            return Ok(());
+        }
+        sqlx::query("UPDATE tasks SET status = 'answered', closed_at = $2 WHERE call_id = $1")
+            .bind(call_id)
+            .bind(at)
+            .execute(&mut *tx)
+            .await?;
+        let change = TaskChange::System(SystemChange::Answered);
+        add_event(tx, call_id, at, None, &change).await?;
+        if status == Some("open") {
+            promote_next(tx, call_id).await?;
         }
         return Ok(());
     };
 
-    let opened = sqlx::query(
-        "INSERT INTO tasks (call_id, kind, opened_at, due_at) VALUES ($1, $2, $3, $4)
-         ON CONFLICT (call_id) DO NOTHING",
-    )
-    .bind(call_id)
-    .bind(kind)
-    .bind(opened_at)
-    .bind(kind.due(opened_at))
-    .execute(&mut *tx)
-    .await?;
-    if opened.rows_affected() > 0 {
-        let change = TaskChange::System(SystemChange::Opened { outcome });
-        return add_event(tx, call_id, at, None, &change).await;
-    }
-    sqlx::query("UPDATE tasks SET kind = $2 WHERE call_id = $1 AND status = 'open' AND kind <> $2")
+    // Solo se reabre lo que cerró el sistema, no lo que cerró una persona.
+    if let Some("open" | "joined" | "booked" | "dismissed") = status {
+        sqlx::query(
+            "UPDATE tasks SET kind = $2 WHERE call_id = $1 AND status IN ('open', 'joined')",
+        )
         .bind(call_id)
         .bind(kind)
         .execute(&mut *tx)
         .await?;
-    // Solo se reabre lo que cerró el sistema, no lo que cerró una persona.
-    let reopened = sqlx::query(
-        "UPDATE tasks SET status = 'open', closed_at = NULL, kind = $2 WHERE call_id = $1 AND status = 'answered'",
+        return Ok(());
+    }
+    // Comprobar si hablaron es otro trabajo: esa tarea va aparte.
+    let lead = match kind {
+        TaskKind::Callback => open_task_of_same_person(tx, call_id).await?,
+        TaskKind::Review => None,
+    };
+    // Con la clínica cerrada, el plazo empieza cuando abre.
+    let week = hours::load(&mut *tx, call.location_id).await?;
+    let due_at = kind.due(week.next_open(opened_at).unwrap_or(opened_at));
+    sqlx::query(
+        "INSERT INTO tasks (call_id, kind, opened_at, due_at, status, closed_at, part_of)
+         VALUES ($1, $2, $3, $4, CASE WHEN $5::uuid IS NULL THEN 'open' ELSE 'joined' END,
+                 CASE WHEN $5 IS NOT NULL THEN $6 END, $5)
+         ON CONFLICT (call_id) DO UPDATE
+         SET kind = excluded.kind, status = excluded.status, closed_at = excluded.closed_at,
+             part_of = excluded.part_of",
     )
     .bind(call_id)
     .bind(kind)
+    .bind(opened_at)
+    .bind(due_at)
+    .bind(lead)
+    .bind(at)
     .execute(&mut *tx)
     .await?;
-    if reopened.rows_affected() > 0 {
-        let change = TaskChange::System(SystemChange::Reopened { outcome });
-        add_event(tx, call_id, at, None, &change).await?;
+    if let Some(lead) = lead {
+        // Vuelve a llamar: ya no puede esperar a la fecha que se había apuntado.
+        sqlx::query("UPDATE tasks SET due_at = LEAST(due_at, $2) WHERE call_id = $1")
+            .bind(lead)
+            .bind(due_at)
+            .execute(&mut *tx)
+            .await?;
+        return Ok(());
     }
+    let change = TaskChange::System(if status.is_none() {
+        SystemChange::Opened { outcome }
+    } else {
+        SystemChange::Reopened { outcome }
+    });
+    add_event(tx, call_id, at, None, &change).await?;
     Ok(())
 }
 
@@ -139,8 +234,19 @@ struct TaskRow {
     first_attempt_at: Option<DateTime<Utc>>,
     contacted_at: Option<DateTime<Utc>>,
     appointment_at: Option<DateTime<Utc>>,
-    called_again: bool,
-    has_voicemail: bool,
+    calls: i64,
+    last_call_at: DateTime<Utc>,
+    left_message: bool,
+    after_hours: bool,
+    topic: Option<Topic>,
+    voicemails: Jsonb<Vec<Voicemail>>,
+}
+
+/// Un mensaje de voz que se puede escuchar.
+#[derive(Serialize, Deserialize, ToSchema)]
+pub struct Voicemail {
+    call_id: Uuid,
+    at: DateTime<Utc>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -163,9 +269,14 @@ pub struct Task {
     opened_at: DateTime<Utc>,
     due_at: DateTime<Utc>,
     appointment_at: Option<DateTime<Utc>>,
-    /// Hay un mensaje de voz que se puede escuchar.
-    has_voicemail: bool,
-    /// Segundos desde que se perdió la llamada.
+    /// Cuántas veces llamó sin que nadie contestara, contando la primera.
+    calls: i64,
+    last_call_at: DateTime<Utc>,
+    /// Lo último que eligió en el menú.
+    topic: Option<Topic>,
+    /// El más reciente primero.
+    voicemails: Vec<Voicemail>,
+    /// Segundos desde que se perdió la primera llamada.
     seconds_to_first_attempt: Option<i64>,
     seconds_to_contact: Option<i64>,
 }
@@ -177,6 +288,8 @@ enum TaskStatus {
     Open,
     Booked,
     Dismissed,
+    /// Sumada a otra tarea abierta de la misma persona.
+    Joined,
     /// Cerrada sola: se supo que sí hablaron.
     Answered,
 }
@@ -191,7 +304,13 @@ impl Task {
         );
         let since_opened = |at: DateTime<Utc>| (at - row.opened_at).num_seconds();
         let reasons = if row.status == "open" {
-            reasons(row.due_at, row.outcome, row.called_again, now)
+            reasons(
+                row.due_at,
+                row.left_message,
+                row.calls > 1,
+                row.after_hours,
+                now,
+            )
         } else {
             Vec::new()
         };
@@ -214,7 +333,10 @@ impl Task {
             opened_at: row.opened_at,
             due_at: row.due_at,
             appointment_at: row.appointment_at,
-            has_voicemail: row.has_voicemail,
+            calls: row.calls,
+            last_call_at: row.last_call_at,
+            topic: row.topic,
+            voicemails: row.voicemails.0,
         }
     }
 }
@@ -231,11 +353,19 @@ async fn find_tasks(
         "SELECT t.call_id, k.organization_id, k.location_id, t.kind, t.status, k.outcome, l.name AS location, c.name AS contact,
                 COALESCE(c.phone, v.caller) AS phone, c.campaign, u.name AS assignee, t.assignee_id, t.opened_at, t.due_at,
                 t.first_attempt_at, t.contacted_at, t.appointment_at,
-                COALESCE(v.has_voicemail, false) AS has_voicemail,
-                EXISTS (SELECT 1 FROM tasks t2 JOIN calls k2 ON k2.id = t2.call_id
-                        WHERE t2.status = 'open' AND t2.call_id <> t.call_id
-                          AND k2.contact_id = k.contact_id) AS called_again
+                g.calls, g.last_call_at, g.left_message, g.after_hours, g.topic, g.voicemails
          FROM tasks t
+         CROSS JOIN LATERAL (
+             SELECT count(*) AS calls, max(j.opened_at) AS last_call_at,
+                    bool_or(jk.outcome = 'voicemail') AS left_message, bool_or(jk.after_hours) AS after_hours,
+                    (array_agg(jk.topic ORDER BY j.opened_at DESC) FILTER (WHERE jk.topic IS NOT NULL))[1] AS topic,
+                    COALESCE(jsonb_agg(jsonb_build_object('call_id', j.call_id, 'at', j.opened_at)
+                                       ORDER BY j.opened_at DESC, j.call_id DESC)
+                             FILTER (WHERE jv.has_voicemail), '[]') AS voicemails
+             FROM tasks j
+             JOIN calls jk ON jk.id = j.call_id
+             LEFT JOIN voice_calls jv ON jv.call_id = j.call_id
+             WHERE j.call_id = t.call_id OR j.part_of = t.call_id AND j.status = 'joined') g
          JOIN calls k ON k.id = t.call_id
          JOIN locations l ON l.id = k.location_id
          LEFT JOIN contacts c ON c.id = k.contact_id
@@ -257,7 +387,7 @@ async fn find_tasks(
         .map(|row| Task::new(row, user, now))
         .collect();
     // La más reciente arriba.
-    tasks.sort_by_key(|task| Reverse((task.opened_at, task.call_id)));
+    tasks.sort_by_key(|task| Reverse((task.last_call_at, task.call_id)));
     Ok(tasks)
 }
 
@@ -320,7 +450,9 @@ async fn detail(
     let history = sqlx::query_as(
         "SELECT e.at, u.name AS person, e.detail AS change
          FROM task_events e LEFT JOIN users u ON u.id = e.user_id
-         WHERE e.call_id = $1 ORDER BY e.id",
+         JOIN tasks t ON t.call_id = e.call_id
+         WHERE t.call_id = $1 OR t.part_of = $1 AND e.user_id IS NOT NULL
+         ORDER BY e.id",
     )
     .bind(id)
     .fetch_all(&mut *connection)

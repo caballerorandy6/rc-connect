@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
-import AxeBuilder from "@axe-core/playwright";
 import { type Browser, expect, type Page, test } from "@playwright/test";
-import { goTo } from "./helpers";
+import { checkPage, goTo } from "./helpers";
 
 // La centralita es la misma para todas las pantallas: basta con probarla una vez.
 test.skip(({ viewport }) => (viewport?.width ?? 0) < 1000, "solo en ordenador");
@@ -87,7 +86,7 @@ test("suenan dos puestos, contesta uno, cambia de pantalla y pasa la llamada", a
     await expect(phone(page).getByText("Llama Ana Ejemplo")).toBeVisible();
     await expect(phone(page).getByText("Marcó el 8001 Clínica Jacaranda")).toBeVisible();
   }
-  expect((await new AxeBuilder({ page: lucia }).analyze()).violations).toEqual([]);
+  await checkPage(lucia);
 
   await phone(lucia).getByRole("button", { name: "Contestar" }).click();
   await expect(phone(lucia).getByText("Hablando con Ana Ejemplo")).toBeVisible();
@@ -269,6 +268,55 @@ test("con dos pestañas suenan las dos, y cerrar la que habla no deja al pacient
   await expect(phone(first).getByText("Llama Ana Ejemplo")).toBeVisible();
   await patient.getByRole("button", { name: "Colgar" }).click();
   await expect(first.getByRole("button", { name: "Tomar la llamada de Ana Ejemplo" })).toBeVisible();
+});
+
+/** Cambia el horario de Clínica Jacaranda y espera a que la centralita lo tenga. */
+async function setClinic(page: Page, changes: { closed_days?: string[]; menu?: boolean }, state: string) {
+  const clinics = await (await page.request.get("/api/clinics")).json();
+  const { id, days, closed_days, menu } = clinics.find(({ number }: { number: string }) => number === "8001");
+  const saved = await page.request.put(`/api/clinics/${id}`, { data: { days, closed_days, menu, ...changes } });
+  expect(saved.ok()).toBe(true);
+  const args = ["compose", "exec", "-T", "centralita", "sh", "/usr/local/bin/estado.sh", "8001"];
+  await expect.poll(() => execFileSync("docker", args, { cwd: "..", encoding: "utf8" })).toBe(state);
+}
+
+test("con la clínica cerrada no suena ningún puesto y la llamada queda en la bandeja", async ({ browser }) => {
+  test.setTimeout(60_000);
+  const [patient, marcos] = await Promise.all([
+    open(browser, PATIENT, "/paciente"),
+    agent(browser, "Marcos Vidal", MARCOS),
+  ]);
+  await setClinic(marcos, { closed_days: ["2026-12-16"] }, "cerrada");
+  await callClinic(patient);
+  // Se oye el aviso, y el teléfono de recepción sigue en calma.
+  await expect.poll(() => heard(patient), { timeout: 15_000 }).toBeGreaterThan(0);
+  await expect(phone(marcos).getByText(/Teléfono listo/)).toBeVisible();
+  await patient.getByRole("button", { name: "Colgar" }).click();
+  const row = marcos.getByRole("listitem").filter({ hasText: "Ana Ejemplo" });
+  await expect(row.getByText(/Con la clínica cerrada/)).toBeVisible();
+});
+
+test("con el menú, quien marca facturación llega a Elena y quien no marca, a recepción", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const [patient, marcos, elena] = await Promise.all([
+    open(browser, PATIENT, "/paciente"),
+    agent(browser, "Marcos Vidal", MARCOS),
+    agent(browser, "Elena Duarte", LUCIA),
+  ]);
+  await setClinic(marcos, { menu: true }, "menu");
+  await callClinic(patient);
+  await patient.getByRole("group", { name: "Teclado" }).getByRole("button", { name: "2", exact: true }).click();
+  await expect(phone(elena).getByText("Llama Ana Ejemplo")).toBeVisible({ timeout: 10_000 });
+  await expect(phone(elena).getByText(/Marcó el 8001.*Facturación/)).toBeVisible();
+  await expect(phone(marcos).getByText(/Teléfono listo/)).toBeVisible();
+  await phone(elena).getByRole("button", { name: "Contestar" }).click();
+  await Promise.all([hears(patient, LUCIA), hears(elena, PATIENT)]);
+  await phone(elena).getByRole("button", { name: "Colgar" }).click();
+  await expect(patient.getByText("Listo para llamar.")).toBeVisible();
+
+  await callClinic(patient);
+  await expect(phone(marcos).getByText("Llama Ana Ejemplo")).toBeVisible({ timeout: 30_000 });
+  await expect(phone(elena).getByText(/Teléfono listo/)).toBeVisible();
 });
 
 test("si la centralita se reinicia en plena llamada, el paciente queda en la bandeja", async ({ browser }) => {

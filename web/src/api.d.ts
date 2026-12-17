@@ -85,6 +85,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/clinics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["clinics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clinics/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["set_clinic"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/contacts": {
         parameters: {
             query?: never;
@@ -591,6 +623,19 @@ export interface components {
              */
             spend_cents?: number | null;
         };
+        Clinic: components["schemas"]["PhoneSettings"] & {
+            /** Format: uuid */
+            id: string;
+            location: string;
+            /** @description Vacío: esta clínica todavía no tiene un número en la centralita. */
+            number?: string | null;
+            open_now: boolean;
+            /**
+             * Format: date-time
+             * @description Cuándo vuelve a abrir, si está cerrada.
+             */
+            opens_at?: string | null;
+        };
         ClinicOffer: {
             /**
              * Format: int64
@@ -689,6 +734,13 @@ export interface components {
         EventKind: {
             /** @enum {string} */
             kind: "started";
+        } | {
+            /** @enum {string} */
+            kind: "closed";
+        } | {
+            /** @enum {string} */
+            kind: "menu_chosen";
+            topic: components["schemas"]["Topic"];
         } | {
             /** @enum {string} */
             kind: "ringing";
@@ -810,6 +862,17 @@ export interface components {
             /** @description El de la clínica que peor sale: el ahorro de la red no lo compensa. */
             verdict: components["schemas"]["Verdict"];
         };
+        OpenDay: {
+            /** @example 18:00 */
+            closes: string;
+            /** @example 08:00 */
+            opens: string;
+            /**
+             * Format: int32
+             * @description De lunes (1) a domingo (7).
+             */
+            weekday: number;
+        };
         Organization: {
             default_locale: string;
             /** Format: uuid */
@@ -847,6 +910,13 @@ export interface components {
             turn_url: string;
             ws_url: string;
         };
+        PhoneSettings: {
+            closed_days: string[];
+            /** @description Los días que abre. Vacío: sin horario, siempre suena. */
+            days: components["schemas"]["OpenDay"][];
+            /** @description Ofrece «citas» y «facturación» antes de sonar. */
+            menu: boolean;
+        };
         PlatformOrganization: {
             /** Format: uuid */
             id: string;
@@ -863,7 +933,7 @@ export interface components {
          * @description Por qué una tarea pide atención.
          * @enum {string}
          */
-        Reason: "overdue" | "left_message" | "called_again";
+        Reason: "overdue" | "left_message" | "called_again" | "after_hours";
         RecordingAccess: {
             allowed: boolean;
             /** Format: date-time */
@@ -911,6 +981,11 @@ export interface components {
             assignee?: string | null;
             /** Format: uuid */
             call_id: string;
+            /**
+             * Format: int64
+             * @description Cuántas veces llamó sin que nadie contestara, contando la primera.
+             */
+            calls: number;
             campaign?: string | null;
             /** @description Esta persona puede soltarla: es suya o dirige la sede. */
             can_release: boolean;
@@ -918,9 +993,9 @@ export interface components {
             contact?: string | null;
             /** Format: date-time */
             due_at: string;
-            /** @description Hay un mensaje de voz que se puede escuchar. */
-            has_voicemail: boolean;
             kind: components["schemas"]["TaskKind"];
+            /** Format: date-time */
+            last_call_at: string;
             location: string;
             mine: boolean;
             /** Format: date-time */
@@ -932,10 +1007,13 @@ export interface components {
             seconds_to_contact?: number | null;
             /**
              * Format: int64
-             * @description Segundos desde que se perdió la llamada.
+             * @description Segundos desde que se perdió la primera llamada.
              */
             seconds_to_first_attempt?: number | null;
             status: components["schemas"]["TaskStatus"];
+            topic?: components["schemas"]["Topic"] | null;
+            /** @description El más reciente primero. */
+            voicemails: components["schemas"]["Voicemail"][];
         };
         TaskChange: components["schemas"]["Action"] | components["schemas"]["SystemChange"];
         TaskDetail: components["schemas"]["Task"] & {
@@ -961,7 +1039,12 @@ export interface components {
             tasks: components["schemas"]["Task"][];
         };
         /** @enum {string} */
-        TaskStatus: "open" | "booked" | "dismissed" | "answered";
+        TaskStatus: "open" | "booked" | "dismissed" | "joined" | "answered";
+        /**
+         * @description Lo que elige quien llama en el menú.
+         * @enum {string}
+         */
+        Topic: "appointments" | "billing";
         /** @enum {string} */
         Unreached: "busy" | "no_answer" | "failed";
         /**
@@ -969,6 +1052,13 @@ export interface components {
          * @enum {string}
          */
         Verdict: "saves" | "below_minimum" | "pending" | "pays_more";
+        /** @description Un mensaje de voz que se puede escuchar. */
+        Voicemail: {
+            /** Format: date-time */
+            at: string;
+            /** Format: uuid */
+            call_id: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -1176,6 +1266,96 @@ export interface operations {
                 };
             };
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    clinics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Clinic"][];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_clinic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhoneSettings"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -121,7 +121,12 @@ function TaskItem({ task, open, onOpen, now, locale, busy, act, correct }: TaskI
   const t = messages[locale];
   const name = task.contact ?? t.unknownCaller;
   const overdue = task.reasons.includes("overdue");
-  const why = task.reasons.filter((reason) => reason !== "overdue").map((reason) => t.reasons[reason]);
+  const why = [
+    task.topic && t.topics[task.topic],
+    task.calls > 1 && t.calledTimes(task.calls),
+    task.reasons.includes("left_message") && t.reasons.left_message,
+    task.reasons.includes("after_hours") && t.reasons.after_hours,
+  ].filter(Boolean);
   const waiting = t.waiting(minutes((now.getTime() - Date.parse(task.opened_at)) / 1000));
 
   return (
@@ -189,14 +194,30 @@ function File({ task, name, now, locale, busy, act, correct }: FileProps) {
           </a>
         )}
       </div>
-      {task.has_voicemail && (
-        <audio controls preload="none" aria-label={t.voicemailOf(name)} src={`/api/calls/${task.call_id}/voicemail`} />
-      )}
+      {task.voicemails.map(({ call_id, at }) => {
+        const when = task.voicemails.length > 1 && t.voicemailAt(time.format(new Date(at)));
+        return (
+          <div key={call_id} className="voicemail">
+            {when && <p className="help">{when}</p>}
+            <audio
+              controls
+              preload="none"
+              aria-label={when ? `${t.voicemailOf(name)}. ${when}` : t.voicemailOf(name)}
+              src={`/api/calls/${call_id}/voicemail`}
+            />
+          </div>
+        );
+      })}
       <dl>
         <dt>{t.location}</dt>
         <dd>{task.location}</dd>
-        <dt>{t.outcome}</dt>
-        <dd>{t.outcomes[task.outcome]}</dd>
+        {/* Con varias llamadas, cómo acabó cada una está en el historial. */}
+        {task.calls === 1 && (
+          <>
+            <dt>{t.outcome}</dt>
+            <dd>{t.outcomes[task.outcome]}</dd>
+          </>
+        )}
         <dt>{t.campaign}</dt>
         <dd>{task.campaign ?? t.unknownSource}</dd>
         <dt>{t.due}</dt>

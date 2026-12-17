@@ -1,5 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { api, type Schemas } from "./client";
+import { Hours } from "./Hours";
 import { Inbox } from "./Inbox";
 import { type Chosen, Ledger, OfferSection, Results } from "./Panel";
 import { Table } from "./Table";
@@ -304,6 +305,7 @@ function Workspace({ me, locale, section, tasks, callsEnded, navigate }: Workspa
           ])}
         />
       )}
+      {section === "hours" && <Hours locale={locale} />}
       {section === "recordingLog" && data.log && (
         <Table
           main

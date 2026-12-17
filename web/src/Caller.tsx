@@ -12,7 +12,7 @@ export function Caller({ locale }: { locale: Locale }) {
   const [clinic, setClinic] = useState("");
   const audio = useRef<HTMLAudioElement>(null);
   const numbers = useMemo(() => caller?.lines.map(({ number }) => ({ extension: number })), [caller]);
-  const { online, call, presence, notice, dial, hangUp, toggleMute } = usePhone(
+  const { online, call, presence, notice, dial, hangUp, toggleMute, press } = usePhone(
     caller?.account ?? null,
     audio,
     nothing,
@@ -49,6 +49,15 @@ export function Caller({ locale }: { locale: Locale }) {
       <p role="alert" className="message error">
         {notice && t.phoneNotices[notice]}
       </p>
+      {call?.active && (
+        <div className="keypad" role="group" aria-label={t.keypad}>
+          {[..."123456789*0#"].map((key) => (
+            <button key={key} type="button" className="action quiet" onClick={() => press(key)}>
+              {key}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="actions">
         {!call ? (
           caller?.lines.map(({ number, location }) => (

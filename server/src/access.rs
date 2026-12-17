@@ -23,6 +23,8 @@ pub enum Permission {
     SeeCampaigns,
     HearRecordings,
     SeeRecordingLog,
+    /// Horario y menú del teléfono.
+    ManageClinic,
 }
 
 /// Un rol de una persona en una sede, o en toda la empresa si no hay sede.
@@ -44,6 +46,7 @@ impl Grant {
         match permission {
             Permission::SeeContacts => self.role != Role::Marketing,
             Permission::HearRecordings => self.role != Role::Marketing && self.can_hear_recordings,
+            Permission::ManageClinic => matches!(self.role, Role::Owner | Role::Supervisor),
             Permission::SeeCampaigns => matches!(self.role, Role::Owner | Role::Marketing),
             Permission::SeePayments | Permission::SeeRecordingLog => self.role == Role::Owner,
         }
@@ -84,12 +87,13 @@ pub fn manages(roles: &[Role]) -> bool {
 mod tests {
     use super::{Permission::*, Role::*, *};
 
-    const ALL: [Permission; 5] = [
+    const ALL: [Permission; 6] = [
         SeeContacts,
         SeePayments,
         SeeCampaigns,
         HearRecordings,
         SeeRecordingLog,
+        ManageClinic,
     ];
 
     fn grant(role: Role, location: Option<u128>, can_hear_recordings: bool) -> Grant {
@@ -110,9 +114,15 @@ mod tests {
     fn cada_rol_tiene_solo_sus_permisos() {
         assert_eq!(
             allowed(Owner, false),
-            [SeeContacts, SeePayments, SeeCampaigns, SeeRecordingLog]
+            [
+                SeeContacts,
+                SeePayments,
+                SeeCampaigns,
+                SeeRecordingLog,
+                ManageClinic
+            ]
         );
-        assert_eq!(allowed(Supervisor, false), [SeeContacts]);
+        assert_eq!(allowed(Supervisor, false), [SeeContacts, ManageClinic]);
         assert_eq!(allowed(Reception, false), [SeeContacts]);
         assert_eq!(allowed(Marketing, false), [SeeCampaigns]);
     }

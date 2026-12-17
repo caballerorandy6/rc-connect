@@ -124,8 +124,8 @@ async fn un_mensaje_de_voz_crea_una_tarea_y_solo_lo_oye_su_sede(pool: PgPool) {
     assert_eq!(list["tasks"].as_array().unwrap().len(), 1);
     let task = &list["tasks"][0];
     assert_eq!(
-        (&task["outcome"], &task["has_voicemail"]),
-        (&json!("voicemail"), &json!(true))
+        (&task["outcome"], &task["voicemails"][0]["call_id"]),
+        (&json!("voicemail"), &task["call_id"])
     );
     let path = format!("/api/calls/{}/voicemail", task["call_id"].as_str().unwrap());
     for (name, expected) in [

@@ -80,7 +80,7 @@ test("solo quien la tiene puede anotar cómo fue, y la cita viaja con la hora de
 });
 
 test("enseña lo que falta por saber y lo que ya venció", () => {
-  show([task({ contact: null, phone: null, campaign: null, reasons: ["overdue", "left_message"], opened_at: "2026-12-16T12:03:00Z", has_voicemail: true })]);
+  show([task({ contact: null, phone: null, campaign: null, reasons: ["overdue", "left_message"], opened_at: "2026-12-16T12:03:00Z", voicemails: [{ call_id: "a", at: "2026-12-16T12:03:00Z" }] })]);
   expect(screen.getByText("Dejó un mensaje")).toBeTruthy();
   expect(screen.getByRole("listitem").textContent).toMatch(/Vencida, esperando 3\sh 1\smin/);
   expect(within(file("Desconocido")).getByText("Origen desconocido")).toBeTruthy();
@@ -95,4 +95,23 @@ test("volver del formulario enseña otra vez las opciones, con el foco donde est
   await user.click(screen.getByRole("button", { name: "Volver" }));
   expect(document.querySelector("form")).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Descartar" }));
+});
+
+test("quien llama dos veces sale una vez, con sus dos mensajes", () => {
+  show([
+    task({
+      calls: 2,
+      reasons: ["left_message", "called_again"],
+      voicemails: [
+        { call_id: "b", at: "2026-12-16T15:20:00Z" },
+        { call_id: "a", at: "2026-12-16T15:00:00Z" },
+      ],
+    }),
+  ]);
+  expect(screen.getByText("Llamó 2 veces · Dejó un mensaje")).toBeTruthy();
+  const messages = within(file("Ana Ejemplo")).getAllByLabelText(/^Mensaje de voz de Ana Ejemplo/);
+  expect(messages.map((audio) => audio.getAttribute("src"))).toEqual(["/api/calls/b/voicemail", "/api/calls/a/voicemail"]);
+  expect(messages[0]!.getAttribute("aria-label")).toMatch(/9:20/);
+  // El resultado de una sola de las dos confundiría.
+  expect(within(file("Ana Ejemplo")).queryByText("Resultado")).toBeNull();
 });

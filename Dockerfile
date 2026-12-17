@@ -18,6 +18,8 @@ FROM debian:bookworm-slim
 RUN useradd --system --uid 10001 rcconnect
 COPY --from=server /src/server/target/release/rc-connect /usr/local/bin/rc-connect
 COPY --from=web /src/web/dist /app/web
+# El volumen del horario toma este dueño la primera vez.
+RUN mkdir -p /voz/horarios && chown rcconnect /voz/horarios
 USER rcconnect
 EXPOSE 4000
 CMD ["rc-connect"]

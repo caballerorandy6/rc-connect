@@ -74,7 +74,7 @@ pub async fn record(
 
     let summary = summarize(&load_events(tx, call.id).await?);
     sqlx::query(
-        "UPDATE calls SET ended_at = $2, outcome = $3, original_outcome = $4, legs = $5,
+        "UPDATE calls SET ended_at = $2, outcome = $3, original_outcome = $4, legs = $5, after_hours = $6, topic = $7,
              started_at = (SELECT min(at) FROM call_events WHERE call_id = $1)
          WHERE id = $1",
     )
@@ -83,9 +83,11 @@ pub async fn record(
     .bind(summary.outcome)
     .bind(summary.original_outcome)
     .bind(summary.legs)
+    .bind(summary.after_hours)
+    .bind(summary.topic)
     .execute(&mut *tx)
     .await?;
-    inbox::sync(tx, call.id, &summary, event.at).await?;
+    inbox::sync(tx, call, &summary, event.at).await?;
     Ok(summary)
 }
 
@@ -234,6 +236,7 @@ pub async fn correct(
     if !ended {
         return Err(AppError::Invalid("la llamada no ha terminado"));
     }
+    inbox::lock_person(&mut tx, id).await?;
     // La corrección puede cerrar la tarea: no se hace a espaldas de quien la tiene.
     let assignee: Option<Uuid> = sqlx::query_scalar(
         "SELECT assignee_id FROM tasks WHERE call_id = $1 AND status = 'open' FOR UPDATE",

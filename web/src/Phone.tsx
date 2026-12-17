@@ -76,6 +76,7 @@ function PhoneBar({ phone, locale, onCallEnd, onCallChange }: PhoneBarProps) {
   }, [peer, phone.colleagues]);
 
   const clinic = phone.lines.find(({ number }) => number === call?.dialed)?.location;
+  const topic = call?.topic && t.topics[call.topic as keyof typeof t.topics];
   const who = caller ?? phoneText(peer ?? "");
   const state = !call
     ? line.online
@@ -103,7 +104,12 @@ function PhoneBar({ phone, locale, onCallEnd, onCallChange }: PhoneBarProps) {
         {call ? <Tabs name={caller} /> : <Icon name="phone" />}
         <div className="state">
           <p role="status">{state}</p>
-          {call?.dialed && <p className="detail">{t.dialedNumber(call.dialed, clinic)}</p>}
+          {call?.dialed && (
+            <p className="detail">
+              {t.dialedNumber(call.dialed, clinic)}
+              {topic && ` · ${topic}`}
+            </p>
+          )}
           {silent && <p className="detail">{t.soundBlocked}</p>}
           <p role="alert">{line.notice && t.phoneNotices[line.notice]}</p>
         </div>

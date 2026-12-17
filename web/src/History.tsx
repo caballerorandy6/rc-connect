@@ -18,8 +18,7 @@ export function History({ task, busy, locale }: HistoryProps) {
   const [failed, setFailed] = useState(false);
   const [all, setAll] = useState(false);
   const t = messages[locale];
-  const { call_id: id, assignee, outcome } = task;
-  const calledAgain = task.reasons.includes("called_again");
+  const { call_id: id, assignee, outcome, calls } = task;
 
   useEffect(() => {
     if (busy) return;
@@ -40,7 +39,7 @@ export function History({ task, busy, locale }: HistoryProps) {
       current = false;
       clearTimeout(timer);
     };
-  }, [id, assignee, outcome, calledAgain, busy]);
+  }, [id, assignee, outcome, calls, busy]);
 
   const events = detail ? pastEvents(detail, locale) : [];
   const shown = all ? events : events.slice(0, FIRST);

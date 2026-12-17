@@ -64,12 +64,24 @@ async fn cada_llamada_sin_contacto_deja_una_tarea(pool: PgPool) {
             None => assert_eq!(status, StatusCode::NOT_FOUND, "{scenario:?}"),
             Some(kind) => {
                 assert_eq!(task["kind"], kind, "{scenario:?}");
-                assert_eq!(actions(&task), ["opened"], "{scenario:?}");
             }
         }
     }
-    let (_, tasks) = get(&app, &cookie, "/api/tasks").await;
-    assert_eq!(tasks["tasks"].as_array().unwrap().len(), 5);
+    // Cinco llamadas sin contacto, pero nadie aparece dos veces con la misma tarea pendiente.
+    let (_, list) = get(&app, &cookie, "/api/tasks").await;
+    let tasks = list["tasks"].as_array().unwrap();
+    let total: i64 = tasks
+        .iter()
+        .map(|task| task["calls"].as_i64().unwrap())
+        .sum();
+    assert_eq!(total, 5);
+    let mut people: Vec<_> = tasks
+        .iter()
+        .map(|task| (task["kind"].as_str(), task["contact"].as_str()))
+        .collect();
+    people.sort_unstable();
+    people.dedup();
+    assert_eq!(people.len(), tasks.len());
 }
 
 #[sqlx::test]
@@ -131,6 +143,14 @@ async fn si_dos_la_toman_a_la_vez_solo_una_lo_consigue(pool: PgPool) {
         let (_, task) = get(&app, &lucia, &path).await;
         assert_eq!(actions(&task), ["opened", "claim"]);
         assert_eq!(task["mine"], first.0 == StatusCode::OK);
+        // Se cierra para que la siguiente llamada de esa persona abra otra.
+        let owner = if first.0 == StatusCode::OK {
+            &lucia
+        } else {
+            &marcos
+        };
+        let dismiss = json!({ "action": "dismiss", "reason": "Prueba" });
+        assert_eq!(act(&app, owner, &path, dismiss).await.0, StatusCode::OK);
     }
 }
 
@@ -315,4 +335,141 @@ async fn la_ficha_trae_las_demas_llamadas_de_esa_persona_y_de_nadie_mas(pool: Pg
     assert_eq!(others, ["busy", "answered"]);
     let (_, task) = get(&app, &cookie, &stranger).await;
     assert_eq!(task["other_calls"], json!([]));
+}
+
+/// Una llamada de alguien a Jacaranda que acaba como diga el guion.
+async fn call_from(pool: &PgPool, id: u128, contact: Option<Uuid>, minute: i64, how: Scenario) {
+    let call = CallRef {
+        id: Uuid::from_u128(id),
+        organization_id: Uuid::from_u128(1 << 64),
+        location_id: Uuid::from_u128((1 << 64) + 1),
+        contact_id: contact,
+    };
+    let start = clock::start() + chrono::TimeDelta::minutes(minute);
+    let mut tx = pool.begin().await.unwrap();
+    for event in how.events(start) {
+        record(&mut tx, &call, &event).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+}
+
+async fn someone(pool: &PgPool) -> Option<Uuid> {
+    sqlx::query_scalar("SELECT id FROM contacts WHERE location_id = $1 ORDER BY id LIMIT 1")
+        .bind(Uuid::from_u128((1 << 64) + 1))
+        .fetch_optional(pool)
+        .await
+        .unwrap()
+}
+
+async fn open_tasks(app: &Router, cookie: &str) -> Vec<Value> {
+    let (_, list) = get(app, cookie, "/api/tasks").await;
+    list["tasks"].as_array().unwrap().clone()
+}
+
+#[sqlx::test]
+async fn si_vuelve_a_llamar_se_suma_a_su_tarea_y_la_conserva_quien_la_tenia(pool: PgPool) {
+    let app = demo(&pool).await;
+    let cookie = login(&app, "lucia").await;
+    let person = someone(&pool).await;
+    call_from(&pool, 1, person, 0, Scenario::NoAnswer).await;
+    let path = format!("/api/tasks/{}", Uuid::from_u128(1));
+    act(&app, &cookie, &path, json!({ "action": "claim" })).await;
+    // Había quedado para mañana, pero vuelve a llamar.
+    let later = json!({ "action": "follow_up", "at": "2026-12-17T16:00:00Z" });
+    act(&app, &cookie, &path, later).await;
+    call_from(&pool, 2, person, 10, Scenario::Voicemail).await;
+
+    let tasks = open_tasks(&app, &cookie).await;
+    assert_eq!(tasks.len(), 1);
+    let task = &tasks[0];
+    assert_eq!(task["call_id"], json!(Uuid::from_u128(1)));
+    assert_eq!((&task["calls"], &task["mine"]), (&json!(2), &json!(true)));
+    assert_eq!(task["reasons"], json!(["left_message", "called_again"]));
+    assert!(task["due_at"].as_str().unwrap() < "2026-12-16T16:00:00Z");
+    assert!(task["last_call_at"].as_str() > task["opened_at"].as_str());
+
+    // Una sola cita cierra las dos llamadas.
+    let book = json!({ "action": "book", "at": "2026-12-17T16:00:00Z" });
+    assert_eq!(act(&app, &cookie, &path, book).await.0, StatusCode::OK);
+    assert!(open_tasks(&app, &cookie).await.is_empty());
+    let booked: i64 = sqlx::query_scalar("SELECT count(*) FROM tasks WHERE status = 'booked'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(booked, 1);
+
+    // Ya resuelta, otra llamada perdida es trabajo nuevo.
+    call_from(&pool, 3, person, 60, Scenario::NoAnswer).await;
+    let tasks = open_tasks(&app, &cookie).await;
+    assert_eq!((tasks.len(), &tasks[0]["calls"]), (1, &json!(1)));
+}
+
+#[sqlx::test]
+async fn si_una_de_las_llamadas_si_se_contesto_la_otra_sigue_pendiente(pool: PgPool) {
+    let app = demo(&pool).await;
+    let cookie = login(&app, "lucia").await;
+    let person = someone(&pool).await;
+    call_from(&pool, 1, person, 0, Scenario::NoAnswer).await;
+    call_from(&pool, 2, person, 5, Scenario::NoAnswer).await;
+    let path = |id| format!("/api/tasks/{}", Uuid::from_u128(id));
+    act(&app, &cookie, &path(1), json!({ "action": "claim" })).await;
+    let attempt = json!({ "action": "attempt", "result": "no_answer" });
+    act(&app, &cookie, &path(1), attempt).await;
+
+    let correct = async |id, outcome| {
+        let path = format!("/api/calls/{}/corrections", Uuid::from_u128(id));
+        let body = json!({ "outcome": outcome, "reason": "Lo comprobé" });
+        assert_eq!(
+            post(&app, &cookie, &path, body).await.0,
+            StatusCode::NO_CONTENT
+        );
+    };
+    correct(1, "answered").await;
+    let tasks = open_tasks(&app, &cookie).await;
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0]["call_id"], json!(Uuid::from_u128(2)));
+    assert_eq!(
+        (&tasks[0]["calls"], &tasks[0]["mine"]),
+        (&json!(1), &json!(true))
+    );
+    // El trabajo hecho con la primera se sigue viendo.
+    let (_, task) = get(&app, &cookie, &path(2)).await;
+    let mut seen = actions(&task);
+    seen.sort_unstable();
+    assert_eq!(seen, ["attempt", "claim", "opened"]);
+
+    // Si al final tampoco se contestó, se suma a la que quedó abierta.
+    correct(1, "missed").await;
+    let tasks = open_tasks(&app, &cookie).await;
+    assert_eq!((tasks.len(), &tasks[0]["calls"]), (1, &json!(2)));
+    correct(1, "answered").await;
+    correct(2, "answered").await;
+    assert!(open_tasks(&app, &cookie).await.is_empty());
+}
+
+#[sqlx::test]
+async fn solo_se_juntan_las_llamadas_de_la_misma_persona(pool: PgPool) {
+    let app = demo(&pool).await;
+    let cookie = login(&app, "lucia").await;
+    // Sin contacto ni teléfono no se sabe si es la misma persona.
+    call_from(&pool, 1, None, 0, Scenario::NoAnswer).await;
+    call_from(&pool, 2, None, 5, Scenario::NoAnswer).await;
+    call_from(&pool, 3, someone(&pool).await, 6, Scenario::NoAnswer).await;
+    // Comprobar si hablaron es otro trabajo.
+    call_from(&pool, 4, someone(&pool).await, 7, Scenario::PhoneSystem).await;
+    assert_eq!(open_tasks(&app, &cookie).await.len(), 4);
+}
+
+#[sqlx::test]
+async fn dos_llamadas_a_la_vez_no_abren_dos_tareas(pool: PgPool) {
+    let app = demo(&pool).await;
+    let cookie = login(&app, "lucia").await;
+    let person = someone(&pool).await;
+    tokio::join!(
+        call_from(&pool, 1, person, 0, Scenario::NoAnswer),
+        call_from(&pool, 2, person, 0, Scenario::NoAnswer),
+        call_from(&pool, 3, person, 0, Scenario::Busy),
+    );
+    let tasks = open_tasks(&app, &cookie).await;
+    assert_eq!((tasks.len(), &tasks[0]["calls"]), (1, &json!(3)));
 }

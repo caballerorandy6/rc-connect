@@ -28,13 +28,15 @@ use crate::{
     access::Permission,
     auth::CurrentUser,
     call_log::{CallRef, record},
-    calls::{Event, EventKind, Target, Unreached},
+    calls::{Event, EventKind, Target, Topic, Unreached},
+    clock,
     error::{AppError, ErrorBody},
-    monitoring,
+    hours, monitoring,
     routes::AppState,
 };
 
 const POLL: Duration = Duration::from_millis(400);
+const SHARE: Duration = Duration::from_secs(1);
 const MAX_READ: u64 = 1 << 20;
 /// Lo que anota la centralita al arrancar.
 const RESTARTED: &str = "restarted";
@@ -42,7 +44,7 @@ const RESTARTED: &str = "restarted";
 /// Dónde está la centralita y cómo entra el navegador.
 #[derive(Clone, Debug)]
 pub struct Voice {
-    /// Carpeta con `eventos/eventos.csv` y `mensajes/`.
+    /// Carpeta con `eventos/eventos.csv`, `mensajes/` y `horarios/`.
     pub dir: PathBuf,
     pub ws_url: String,
     pub turn_url: String,
@@ -89,6 +91,13 @@ fn parse(at: DateTime<Utc>, extra: &str) -> Option<Step> {
     let not_reached = |reason| EventKind::NotReached { leg, reason };
     let kind = match step {
         "started" => EventKind::Started,
+        "closed" => EventKind::Closed,
+        "menu-1" => EventKind::MenuChosen {
+            topic: Topic::Appointments,
+        },
+        "menu-2" => EventKind::MenuChosen {
+            topic: Topic::Billing,
+        },
         // Se ofrece a personas que contestan con un botón; no hay máquinas que descuelguen.
         "ringing" => EventKind::Ringing {
             leg,
@@ -117,6 +126,8 @@ impl Step {
     fn event(&self, at: DateTime<Utc>) -> Event {
         let (name, order) = match self.kind {
             EventKind::Started => ("started", 0),
+            EventKind::Closed => ("closed", 1),
+            EventKind::MenuChosen { .. } => ("menu", 1),
             EventKind::Ringing { .. } => ("ringing", 1),
             EventKind::Answered { .. } => ("answered", 2),
             EventKind::NotReached { .. } => ("not-reached", 3),
@@ -137,6 +148,53 @@ impl Step {
         id.copy_from_slice(&digest[..16]);
         Uuid::from_bytes(id)
     }
+}
+
+/// Mantiene al día el horario que lee la centralita. Si la aplicación se para, sigue valiendo.
+pub async fn share_hours(pool: PgPool, dir: PathBuf) {
+    let dir = dir.join("horarios");
+    loop {
+        if let Err(error) = write_hours(&pool, &dir).await {
+            tracing::warn!(?error, "no se pudo dejar el horario a la centralita");
+            monitoring::report("horarios", &monitoring::name_of(&error));
+        }
+        tokio::time::sleep(SHARE).await;
+    }
+}
+
+/// Un archivo por número: si hay menú y los ratos en que está abierta, en segundos desde 1970.
+pub async fn write_hours(pool: &PgPool, dir: &FilePath) -> Result<()> {
+    let mut connection = pool.acquire().await?;
+    let is_demo: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM demo_clock)")
+        .fetch_one(&mut *connection)
+        .await?;
+    let now = clock::now(&mut connection).await?;
+    let lines: Vec<(String, Uuid, bool)> = sqlx::query_as(
+        "SELECT p.number, l.id, l.phone_menu FROM phone_lines p JOIN locations l ON l.id = p.location_id",
+    )
+    .fetch_all(&mut *connection)
+    .await?;
+    for (number, location_id, menu) in lines {
+        let week = hours::load(&mut connection, location_id).await?;
+        let mut text = format!("menu {}\n", u8::from(menu));
+        // El reloj de la demo no avanza solo: está abierta o cerrada hasta que alguien lo mueva.
+        if week.always_open() || is_demo && week.is_open(now) {
+            text += "0 99999999999\n";
+        } else if !is_demo {
+            for (opens, closes) in week.spans(now) {
+                text += &format!("{} {}\n", opens.timestamp(), closes.timestamp());
+            }
+        }
+        let path = dir.join(&number);
+        if tokio::fs::read_to_string(&path).await.ok().as_ref() == Some(&text) {
+            continue;
+        }
+        // Se cambia de una vez, para que la centralita nunca lo lea a medias.
+        let draft = dir.join(format!("{number}.nuevo"));
+        tokio::fs::write(&draft, text).await?;
+        tokio::fs::rename(&draft, &path).await?;
+    }
+    Ok(())
 }
 
 /// Lee sin parar lo que anota la centralita.

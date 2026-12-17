@@ -42,11 +42,25 @@ pub enum Unreached {
     Failed,
 }
 
+/// Lo que elige quien llama en el menú.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+pub enum Topic {
+    Appointments,
+    Billing,
+}
+
 /// Cada destino que se intenta es un tramo de la misma llamada.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum EventKind {
     Started,
+    /// La clínica estaba cerrada: no suena en ningún puesto.
+    Closed,
+    MenuChosen {
+        topic: Topic,
+    },
     Ringing {
         leg: u8,
         target: Target,
@@ -88,6 +102,8 @@ pub struct Summary {
     pub original_outcome: Outcome,
     pub legs: i16,
     pub ended_at: Option<DateTime<Utc>>,
+    pub after_hours: bool,
+    pub topic: Option<Topic>,
 }
 
 #[derive(Default)]
@@ -101,11 +117,15 @@ struct Leg {
 pub fn summarize(events: &[Event]) -> Summary {
     let mut legs: BTreeMap<u8, Leg> = BTreeMap::new();
     let mut voicemail = false;
+    let mut after_hours = false;
+    let mut chosen = None;
     let mut ended_at = None;
     let mut correction: Option<(DateTime<Utc>, i32, Outcome)> = None;
     for event in events {
         match &event.kind {
             EventKind::Started => {}
+            EventKind::Closed => after_hours = true,
+            EventKind::MenuChosen { topic } => chosen = Some(*topic),
             EventKind::Ringing { leg, target } => {
                 legs.entry(*leg).or_default().target = Some(*target);
             }
@@ -160,6 +180,8 @@ pub fn summarize(events: &[Event]) -> Summary {
         original_outcome,
         legs: i16::try_from(legs.len()).expect("un tramo se numera con u8"),
         ended_at,
+        after_hours,
+        topic: chosen,
     }
 }
 
@@ -249,6 +271,23 @@ mod tests {
         assert_eq!(with(&[Ended]), Outcome::Missed);
         assert_eq!(with(&[unreached, Ended]), Outcome::Missed);
         assert_eq!(with(&[Answered { leg: 2 }, Ended]), Outcome::Answered);
+    }
+
+    #[test]
+    fn con_la_clinica_cerrada_hay_que_devolver_la_llamada() {
+        let summary = summarize(&events([Started, Closed, Ended]));
+        assert_eq!((summary.outcome, summary.legs), (Outcome::Missed, 0));
+        assert!(summary.after_hours);
+        let summary = summarize(&events([Started, Closed, VoicemailLeft, Ended]));
+        assert_eq!(summary.outcome, Outcome::Voicemail);
+    }
+
+    #[test]
+    fn recuerda_lo_que_eligio_en_el_menu() {
+        let topic = Topic::Billing;
+        let summary = summarize(&events([Started, MenuChosen { topic }, Ended]));
+        assert_eq!(summary.topic, Some(topic));
+        assert!(!summary.after_hours);
     }
 
     #[test]
