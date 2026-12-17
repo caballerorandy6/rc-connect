@@ -11,7 +11,7 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 
 fn demo_app(pool: PgPool) -> Router {
-    routes::app(pool, true, None, Path::new("no-existe"))
+    routes::app(pool, true, None, None, Path::new("no-existe"))
 }
 
 async fn call(app: &Router, method: &str, path: &str, body: Option<Value>) -> (StatusCode, Value) {
@@ -104,7 +104,7 @@ async fn no_reinicia_si_hay_una_empresa_real(pool: PgPool) {
 
 #[sqlx::test]
 async fn sin_modo_demo_no_existen_los_controles(pool: PgPool) {
-    let app = routes::app(pool, false, None, Path::new("no-existe"));
+    let app = routes::app(pool, false, None, None, Path::new("no-existe"));
     for (method, path) in [
         ("GET", "/api/demo/overview"),
         ("POST", "/api/demo/clock/advance"),
@@ -132,5 +132,23 @@ async fn envia_las_cabeceras_de_seguridad(pool: PgPool) {
         "x-frame-options",
     ] {
         assert!(response.headers().contains_key(name), "falta {name}");
+    }
+}
+
+#[sqlx::test]
+async fn la_pagina_solo_puede_avisar_de_errores_a_la_direccion_configurada(pool: PgPool) {
+    let dsn = "https://publica@o1.ingest.sentry.io/2".parse().unwrap();
+    for (dsn, expected) in [(None, false), (Some(dsn), true)] {
+        let app = routes::app(pool.clone(), true, None, dsn, Path::new("no-existe"));
+        let request = Request::get("/api/health").body(Body::empty()).unwrap();
+        let response = app.oneshot(request).await.unwrap();
+        let policy = response.headers()["content-security-policy"]
+            .to_str()
+            .unwrap();
+        assert_eq!(
+            policy.contains("https://o1.ingest.sentry.io"),
+            expected,
+            "{policy}"
+        );
     }
 }

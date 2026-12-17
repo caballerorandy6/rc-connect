@@ -37,6 +37,7 @@ Decisions worth a look:
 - **Reading the same event twice changes nothing.** Events are immutable, and each call's outcome is recalculated from them.
 - **A call and its task are saved in one transaction**, so a missed call cannot end up without a task.
 - **Money is stored in whole cents**, and unknown values stay unknown.
+- **Error reports carry no personal data.** Optional Sentry alerts are built from an allowlist: error type, route and code location. Messages, names and phone numbers are left out, and tests check it.
 
 More detail in [docs/architecture.md](docs/architecture.md).
 
@@ -66,7 +67,7 @@ You also need Rust, Node 24, pnpm and Google Chrome.
 ./demo test
 ```
 
-This runs formatting, linting, 78 server tests, 41 component tests and 67 browser tests. They cover real audio between browsers, permissions across clinics, accessibility checks and a phone system restart in the middle of a call.
+This runs formatting, linting, 85 server tests, 48 component tests and 67 browser tests. They cover real audio between browsers, permissions across clinics, accessibility checks and a phone system restart in the middle of a call.
 
 Close other demo tabs first: the browser tests reset the data and expect nobody else on the phone.
 

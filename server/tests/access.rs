@@ -114,7 +114,7 @@ async fn la_cookie_no_es_accesible_y_las_cuentas_de_demo_no_valen_fuera(pool: Pg
         "{cookie}"
     );
 
-    let production = routes::app(pool, false, None, Path::new("no-existe"));
+    let production = routes::app(pool, false, None, None, Path::new("no-existe"));
     let (status, ..) = try_login(&production, "elena@demo.example", seed::PASSWORD).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     let session = cookie.split(';').next().unwrap();

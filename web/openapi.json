@@ -755,6 +755,22 @@
         }
       }
     },
+    "/api/monitoring": {
+      "get": {
+        "operationId": "web_monitoring",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Monitoring"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/offer": {
       "get": {
         "operationId": "offer",
@@ -2128,6 +2144,25 @@
           },
           "role": {
             "$ref": "#/components/schemas/Role"
+          }
+        }
+      },
+      "Monitoring": {
+        "type": "object",
+        "description": "Adónde avisa la web de sus errores.",
+        "required": [
+          "environment"
+        ],
+        "properties": {
+          "dsn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Sin dirección no se envía nada. No es un secreto: solo permite enviar avisos."
+          },
+          "environment": {
+            "type": "string"
           }
         }
       },

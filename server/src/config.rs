@@ -1,6 +1,7 @@
 use std::{env, net::SocketAddr, path::PathBuf};
 
 use anyhow::{Context, Result, bail};
+use sentry::types::Dsn;
 
 use crate::voice::Voice;
 
@@ -10,6 +11,21 @@ pub struct Config {
     pub demo_mode: bool,
     pub web_dir: PathBuf,
     pub voice: Option<Voice>,
+    /// Adónde avisan de sus errores el servidor y la web. Sin ellas no se envía nada.
+    pub sentry: Option<Dsn>,
+    pub sentry_web: Option<Dsn>,
+}
+
+fn dsn(name: &str) -> Result<Option<Dsn>> {
+    match env::var(name) {
+        Ok(text) if !text.is_empty() => {
+            let dsn = text
+                .parse()
+                .with_context(|| format!("{name} no es válida"))?;
+            Ok(Some(dsn))
+        }
+        _ => Ok(None),
+    }
 }
 
 impl Config {
@@ -37,6 +53,8 @@ impl Config {
                 }),
                 Err(_) => None,
             },
+            sentry: dsn("SENTRY_DSN")?,
+            sentry_web: dsn("SENTRY_WEB_DSN")?,
         })
     }
 }

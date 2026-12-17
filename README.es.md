@@ -17,6 +17,7 @@ Cuando nadie contesta una llamada, se convierte en una tarea con responsable has
 - **Bandeja para recuperar llamadas.** Cada llamada perdida es una tarea con responsable, hora límite e historial de intentos.
 - **Resultados por campaña.** Gasto, cobro neto y retorno. Si falta un coste, la aplicación lo dice; no lo cuenta como cero.
 - **Permisos por empresa, clínica y rol.** Recepción solo ve su clínica. Marketing ve totales, nunca nombres ni teléfonos.
+- **Avisos de errores sin datos personales.** Si se configura Sentry, solo recibe el tipo de error y en qué parte del programa ocurrió.
 
 ## Cómo probarlo
 

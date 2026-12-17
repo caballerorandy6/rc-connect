@@ -6,7 +6,11 @@ use axum::{
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use crate::{clock, tasks::Refusal};
+use crate::{
+    clock,
+    monitoring::{self, Fault},
+    tasks::Refusal,
+};
 
 #[derive(Serialize, ToSchema)]
 pub struct ErrorBody {
@@ -53,6 +57,11 @@ impl IntoResponse for AppError {
             | Self::InvalidStep(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Database(_) | Self::Other(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
+        let fault = match &self {
+            Self::Database(error) => Some(monitoring::name_of_database(error)),
+            Self::Other(error) => Some(monitoring::name_of(error)),
+            _ => None,
+        };
         // El detalle queda en el registro, no en la respuesta.
         let error = if status == StatusCode::INTERNAL_SERVER_ERROR {
             tracing::error!(error = ?self, "error interno");
@@ -60,6 +69,10 @@ impl IntoResponse for AppError {
         } else {
             self.to_string()
         };
-        (status, Json(ErrorBody { error })).into_response()
+        let mut response = (status, Json(ErrorBody { error })).into_response();
+        if let Some(fault) = fault {
+            response.extensions_mut().insert(Fault(fault));
+        }
+        response
     }
 }

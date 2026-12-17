@@ -30,6 +30,7 @@ use crate::{
     call_log::{CallRef, record},
     calls::{Event, EventKind, Target, Unreached},
     error::{AppError, ErrorBody},
+    monitoring,
     routes::AppState,
 };
 
@@ -199,6 +200,7 @@ pub async fn catch_up(pool: &PgPool, path: &FilePath) -> Result<()> {
             Err(error) => {
                 point.rollback().await?;
                 tracing::error!(?error, "se descarta una línea de la centralita");
+                monitoring::report("centralita", &monitoring::name_of(&error));
             }
         }
     }

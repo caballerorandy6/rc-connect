@@ -35,6 +35,12 @@ Amounts are whole cents. An unknown cost is a missing value, not zero, and any r
 
 Transaction imports are checked before saving. One invalid row stops the whole import, and importing the same file twice adds nothing.
 
+## Error reports
+
+Errors in the server and the web can be sent to Sentry. With no key configured, nothing is sent and the web never downloads the library.
+
+Each report is built from an allowlist: error type, route template, code location, version and time. Error messages are dropped because a database error can quote a patient's name or phone number. There is no session recording, and a repeated error is limited so it cannot flood the account.
+
 ## Why these tools
 
 | Choice | Reason |

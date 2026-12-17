@@ -4,9 +4,11 @@ use axum::{
     Json, Router,
     extract::{FromRef, State},
     http::{HeaderName, HeaderValue, StatusCode, header},
+    middleware,
     routing::any,
 };
 use chrono::{DateTime, Utc};
+use sentry::types::Dsn;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use tower_http::{
@@ -21,7 +23,7 @@ use uuid::Uuid;
 use crate::{
     auth, call_log, clock,
     error::{AppError, ErrorBody},
-    finance, inbox, records, seed,
+    finance, inbox, monitoring, records, seed,
     voice::{self, Voice},
 };
 
@@ -77,6 +79,7 @@ pub struct AppState {
     pub demo_mode: bool,
     /// Sin centralita, la aplicación funciona igual pero sin teléfono.
     pub voice: Option<Arc<Voice>>,
+    pub sentry_web: Option<Arc<str>>,
 }
 
 impl FromRef<AppState> for PgPool {
@@ -102,6 +105,26 @@ async fn health(State(pool): State<PgPool>) -> (StatusCode, Json<Health>) {
             )
         }
     }
+}
+
+/// Adónde avisa la web de sus errores.
+#[derive(Serialize, ToSchema)]
+struct Monitoring {
+    /// Sin dirección no se envía nada. No es un secreto: solo permite enviar avisos.
+    dsn: Option<String>,
+    environment: &'static str,
+}
+
+#[utoipa::path(get, path = "/api/monitoring", responses((status = OK, body = Monitoring)))]
+async fn web_monitoring(State(state): State<AppState>) -> Json<Monitoring> {
+    Json(Monitoring {
+        dsn: state.sentry_web.as_deref().map(Into::into),
+        environment: if state.demo_mode {
+            "demo"
+        } else {
+            "production"
+        },
+    })
 }
 
 #[utoipa::path(get, path = "/api/demo/overview", responses(
@@ -193,6 +216,7 @@ async fn demo_people(State(pool): State<PgPool>) -> Result<Json<DemoPeople>, App
 fn api(demo_mode: bool) -> OpenApiRouter<AppState> {
     let router = OpenApiRouter::with_openapi(ApiDoc::openapi())
         .routes(routes!(health))
+        .routes(routes!(web_monitoring))
         .routes(routes!(auth::login))
         .routes(routes!(auth::logout))
         .routes(routes!(auth::me))
@@ -232,18 +256,29 @@ pub fn openapi_json() -> anyhow::Result<String> {
     Ok(api(true).split_for_parts().1.to_pretty_json()?)
 }
 
-pub fn app(pool: PgPool, demo_mode: bool, voice: Option<Voice>, web_dir: &Path) -> Router {
-    // La página solo puede conectarse a esta aplicación y a su centralita.
+pub fn app(
+    pool: PgPool,
+    demo_mode: bool,
+    voice: Option<Voice>,
+    sentry_web: Option<Dsn>,
+    web_dir: &Path,
+) -> Router {
+    // La página solo puede conectarse a esta aplicación, a su centralita y a donde avisa de sus errores.
     let connect = voice.as_ref().map_or("", |voice| &voice.ws_url);
+    let errors = sentry_web
+        .as_ref()
+        .map(|dsn| format!("{}://{}", dsn.scheme(), dsn.host()))
+        .unwrap_or_default();
     let policy = format!(
-        "default-src 'self'; connect-src 'self' {connect}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+        "default-src 'self'; connect-src 'self' {connect} {errors}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
     );
     let policy =
-        HeaderValue::from_str(&policy).expect("la dirección de la centralita no es válida");
+        HeaderValue::from_str(&policy).expect("una dirección de la configuración no es válida");
     let (router, _) = api(demo_mode).split_for_parts();
     let index = ServeFile::new(web_dir.join("index.html"));
     let mut app = router
         .route("/api/{*rest}", any(|| async { StatusCode::NOT_FOUND }))
+        .layer(middleware::from_fn(monitoring::watch))
         // Nada de la API se guarda en el navegador: puede llevar datos de personas.
         .layer(SetResponseHeaderLayer::overriding(
             header::CACHE_CONTROL,
@@ -253,6 +288,8 @@ pub fn app(pool: PgPool, demo_mode: bool, voice: Option<Voice>, web_dir: &Path) 
             pool,
             demo_mode,
             voice: voice.map(Arc::new),
+            // La biblioteca escribe «clave:@» cuando no hay contraseña.
+            sentry_web: sentry_web.map(|dsn| dsn.to_string().replacen(":@", "@", 1).into()),
         })
         .fallback_service(ServeDir::new(web_dir).fallback(index));
     for (name, value) in SECURITY_HEADERS {

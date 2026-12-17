@@ -343,6 +343,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/monitoring": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["web_monitoring"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/offer": {
         parameters: {
             query?: never;
@@ -770,6 +786,12 @@ export interface components {
             location?: string | null;
             organization: string;
             role: components["schemas"]["Role"];
+        };
+        /** @description Adónde avisa la web de sus errores. */
+        Monitoring: {
+            /** @description Sin dirección no se envía nada. No es un secreto: solo permite enviar avisos. */
+            dsn?: string | null;
+            environment: string;
         };
         MonthlyCost: {
             /** Format: int64 */
@@ -1665,6 +1687,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    web_monitoring: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Monitoring"];
                 };
             };
         };

@@ -32,7 +32,13 @@ async fn pbx(pool: &PgPool, name: &str) -> Pbx {
         password: "x".into(),
     };
     let log = dir.join("eventos/eventos.csv");
-    let app = routes::app(pool.clone(), true, Some(voice), Path::new("no-existe"));
+    let app = routes::app(
+        pool.clone(),
+        true,
+        Some(voice),
+        None,
+        Path::new("no-existe"),
+    );
     Pbx { app, dir, log }
 }
 

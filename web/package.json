@@ -13,6 +13,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@sentry/browser": "11.27.0",
     "jssip": "3.14.2",
     "openapi-fetch": "0.17.0",
     "react": "19.3.1",

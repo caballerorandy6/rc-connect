@@ -15,7 +15,7 @@ use tower::ServiceExt;
 
 pub async fn demo(pool: &PgPool) -> Router {
     seed::ensure_seeded(pool).await.unwrap();
-    routes::app(pool.clone(), true, None, Path::new("no-existe"))
+    routes::app(pool.clone(), true, None, None, Path::new("no-existe"))
 }
 
 pub async fn send(

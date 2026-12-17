@@ -8,6 +8,7 @@ pub mod error;
 pub mod finance;
 pub mod inbox;
 pub mod money;
+pub mod monitoring;
 pub mod records;
 pub mod routes;
 pub mod seed;
