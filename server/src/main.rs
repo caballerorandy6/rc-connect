@@ -41,8 +41,8 @@ async fn serve(config: Config) -> Result<()> {
     }
 
     if let Some(voice) = &config.voice {
-        tokio::spawn(voice::follow(pool.clone(), voice.dir.clone()));
-        tokio::spawn(voice::share_hours(pool.clone(), voice.dir.clone()));
+        tokio::spawn(voice::follow(pool.clone(), voice.store.clone()));
+        tokio::spawn(voice::share_hours(pool.clone(), voice.store.dir.clone()));
     }
 
     let listener = TcpListener::bind(config.bind_addr).await?;

@@ -30,15 +30,18 @@ services:
       VOICE_WS_URL: ws://127.0.0.1:8090/ws
       VOICE_TURN_URL: turn:127.0.0.1:3480?transport=udp
       VOICE_PASSWORD: solo-demo-local
+      # Cifra los audios. Es pública: solo vale para voces inventadas.
+      AUDIO_KEY: "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      AUDIO_DAYS: "90"
       # Avisos de errores: vacío, no se envía nada. Se ponen en el archivo .env.
       SENTRY_DSN: ${SENTRY_DSN:-}
       SENTRY_WEB_DSN: ${SENTRY_WEB_DSN:-}
     ports:
       - "127.0.0.1:4000:4000"
     volumes:
-      - eventos:/voz/eventos:ro
-      - mensajes:/voz/mensajes:ro
-      - grabaciones:/voz/grabaciones:ro
+      - eventos:/voz/eventos
+      - mensajes:/voz/mensajes
+      - grabaciones:/voz/grabaciones
       - horarios:/voz/horarios
     depends_on:
       db:

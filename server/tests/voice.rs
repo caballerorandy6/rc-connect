@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use axum::{Router, http::StatusCode};
 use common::{get, login, post};
 use rc_connect::{
+    audio::{AudioKey, Store},
     routes, seed,
     voice::{Voice, catch_up},
 };
@@ -19,6 +20,30 @@ struct Pbx {
     log: PathBuf,
 }
 
+fn store(dir: &Path) -> Store {
+    Store {
+        dir: dir.into(),
+        key: AudioKey::parse(&"0a".repeat(32)).unwrap(),
+        days: 90,
+    }
+}
+
+/// Como si el archivo llevara ese tiempo sin cambiar.
+fn age(path: &Path, seconds: u64) {
+    let file = std::fs::File::options().append(true).open(path).unwrap();
+    let time = std::time::SystemTime::now() - std::time::Duration::from_secs(seconds);
+    file.set_modified(time).unwrap();
+}
+
+fn names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
 async fn pbx(pool: &PgPool, name: &str) -> Pbx {
     let dir = std::env::temp_dir().join(format!("rc-connect-{}-{name}", std::process::id()));
     for part in ["eventos", "mensajes", "grabaciones"] {
@@ -26,7 +51,7 @@ async fn pbx(pool: &PgPool, name: &str) -> Pbx {
     }
     seed::ensure_seeded(pool).await.unwrap();
     let voice = Voice {
-        dir: dir.clone(),
+        store: store(&dir),
         ws_url: "ws://127.0.0.1:8090/ws".into(),
         turn_url: "turn:127.0.0.1:3480".into(),
         password: "x".into(),
@@ -444,5 +469,170 @@ async fn la_grabacion_solo_la_oye_quien_tiene_permiso_y_cada_intento_queda_anota
             ("Elena Duarte", &json!(true), &json!(false)),
         ]
     );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Una llamada con mensaje de voz, hecha en este momento.
+fn voicemail_now(call: &str) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    ["started|0", "ringing|1", "voicemail|1", "ended|1"]
+        .iter()
+        .map(|step| format!("{now}.000000|{{\"extra\":\"{step}|{call}|8001|+17135550100\"}}\n"))
+        .collect()
+}
+
+#[sqlx::test]
+async fn el_audio_se_cifra_al_acabar_y_se_sigue_oyendo(pool: PgPool) {
+    let Pbx { app, dir, log } = pbx(&pool, "cifrado").await;
+    let store = store(&dir);
+    let text = voicemail_now("9.1");
+    let folder = dir.join("mensajes");
+    let audio = folder.join("9.1.wav");
+    std::fs::write(&audio, "una voz inventada").unwrap();
+    age(&audio, 30);
+
+    // A mitad de la llamada no se toca.
+    std::fs::write(&log, text.lines().next().unwrap().to_owned() + "\n").unwrap();
+    catch_up(&pool, &log).await.unwrap();
+    store.tidy(&pool).await.unwrap();
+    assert_eq!(names(&folder), ["9.1.wav"]);
+
+    std::fs::write(&log, &text).unwrap();
+    catch_up(&pool, &log).await.unwrap();
+    store.tidy(&pool).await.unwrap();
+    assert_eq!(names(&folder), ["9.1.cifrado"]);
+    let saved = std::fs::read(folder.join("9.1.cifrado")).unwrap();
+    assert!(!saved.windows(3).any(|part| part == b"voz"));
+    assert_eq!(
+        store.load("mensajes", "9.1").await.unwrap(),
+        b"una voz inventada"
+    );
+    let cookie = login(&app, "lucia").await;
+    let id = calls(&app, &cookie).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let path = format!("/api/calls/{id}/voicemail");
+    assert_eq!(get(&app, &cookie, &path).await.0, StatusCode::OK);
+
+    // Pasado el plazo se borra, aunque la llamada siga en la lista.
+    Store {
+        days: 1,
+        ..store.clone()
+    }
+    .tidy(&pool)
+    .await
+    .unwrap();
+    assert_eq!(names(&folder), ["9.1.cifrado"]);
+    sqlx::query("UPDATE voice_calls SET shift = shift + interval '2 days'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    age(&folder.join("9.1.cifrado"), 30);
+    Store { days: 1, ..store }.tidy(&pool).await.unwrap();
+    assert_eq!(names(&folder), Vec::<String>::new());
+    assert_eq!(get(&app, &cookie, &path).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(calls(&app, &cookie).await.len(), 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[sqlx::test]
+async fn se_borran_los_audios_vacios_y_los_que_no_son_de_ninguna_llamada(pool: PgPool) {
+    let Pbx { app, dir, log } = pbx(&pool, "sobras").await;
+    let store = store(&dir);
+    std::fs::write(&log, voicemail_now("9.2")).unwrap();
+    catch_up(&pool, &log).await.unwrap();
+    for (file, seconds) in [
+        // Contestó el buzón: en la grabación no hay nadie.
+        ("grabaciones/9.2.wav", 30),
+        ("mensajes/9.2.wav", 30),
+        // Recién escrito: quizá la centralita no ha terminado.
+        ("grabaciones/9.3.wav", 0),
+        ("mensajes/9.3.wav", 60 * 60),
+        ("mensajes/9.4.wav", 25 * 60 * 60),
+        ("mensajes/9.4.cifrado", 25 * 60 * 60),
+    ] {
+        std::fs::write(dir.join(file), "audio").unwrap();
+        age(&dir.join(file), seconds);
+    }
+    store.tidy(&pool).await.unwrap();
+    assert_eq!(names(&dir.join("grabaciones")), ["9.3.wav"]);
+    assert_eq!(names(&dir.join("mensajes")), ["9.2.cifrado", "9.3.wav"]);
+
+    post(&app, "", "/api/demo/reset", Value::Null).await;
+    assert_eq!(names(&dir.join("grabaciones")), Vec::<String>::new());
+    assert_eq!(names(&dir.join("mensajes")), Vec::<String>::new());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[sqlx::test]
+async fn lo_ya_leido_de_la_centralita_se_borra_sin_perder_llamadas(pool: PgPool) {
+    let Pbx { app, dir, log } = pbx(&pool, "borrado").await;
+    let folder = dir.join("eventos");
+    let missed = |call| lines(call, &[(0, "started|0"), (0, "ringing|1"), (20, "ended|1")]);
+    std::fs::write(&log, missed("10.1")).unwrap();
+    while !catch_up(&pool, &log).await.unwrap() {}
+    // Acaba de haber una llamada: todavía no.
+    assert_eq!(names(&folder), ["eventos.csv"]);
+
+    age(&log, 120);
+    assert!(catch_up(&pool, &log).await.unwrap());
+    assert_eq!(names(&folder), ["eventos.leido"]);
+    // Una línea entró justo al apartarlo, y otra llamada ya está en el archivo nuevo.
+    let aside = log.with_extension("leido");
+    let text = std::fs::read_to_string(&aside).unwrap() + &missed("10.2");
+    std::fs::write(&aside, text).unwrap();
+    std::fs::write(&log, missed("10.3")).unwrap();
+    while !catch_up(&pool, &log).await.unwrap() {}
+    assert_eq!(names(&folder), ["eventos.csv"]);
+    let cookie = login(&app, "lucia").await;
+    assert_eq!(calls(&app, &cookie).await.len(), 3);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[sqlx::test]
+async fn el_registro_de_escuchas_sobrevive_a_la_llamada_y_al_contacto(pool: PgPool) {
+    let Pbx { app, dir, log } = pbx(&pool, "registro").await;
+    std::fs::write(&log, voicemail_now("11.1")).unwrap();
+    std::fs::write(dir.join("mensajes/11.1.wav"), "audio").unwrap();
+    catch_up(&pool, &log).await.unwrap();
+    let cookie = login(&app, "lucia").await;
+    let id = calls(&app, &cookie).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    get(&app, &cookie, &format!("/api/calls/{id}/voicemail")).await;
+    sqlx::query("DELETE FROM contacts WHERE name = 'Ana Ejemplo'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM calls")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let owner = login(&app, "elena").await;
+    let (_, access) = get(&app, &owner, "/api/recording-access").await;
+    assert_eq!(access.as_array().unwrap().len(), 1);
+    assert_eq!(
+        (
+            &access[0]["person"],
+            &access[0]["location"],
+            &access[0]["contact"]
+        ),
+        (
+            &json!("Lucía Ferrer"),
+            &json!("Clínica Jacaranda"),
+            &Value::Null
+        )
+    );
+    // Tampoco se puede borrar la sede sin decidir antes qué se hace con su registro.
+    let deleted = sqlx::query("DELETE FROM organizations")
+        .execute(&pool)
+        .await;
+    assert!(deleted.is_err());
     std::fs::remove_dir_all(dir).unwrap();
 }

@@ -29,6 +29,27 @@ function readPresence(body: string): Presence {
 }
 
 const RETRY_MS = 2000;
+const CONNECT_MS = 4000;
+
+/** Si la centralita está arrancando, la conexión puede quedarse a medias: la biblioteca la esperaría sin límite. */
+class ImpatientSocket extends JsSIP.WebSocketInterface {
+  private limit: ReturnType<typeof setTimeout> | undefined;
+
+  override connect() {
+    super.connect();
+    clearTimeout(this.limit);
+    this.limit = setTimeout(() => {
+      if (!this.isConnecting()) return;
+      super.disconnect();
+      this.ondisconnect(true);
+    }, CONNECT_MS);
+  }
+
+  override disconnect() {
+    clearTimeout(this.limit);
+    super.disconnect();
+  }
+}
 
 const NOBODY: { extension: string }[] = [];
 
@@ -63,7 +84,7 @@ export function usePhone(
   useEffect(() => {
     if (!account) return;
     const phone = new JsSIP.UA({
-      sockets: [new JsSIP.WebSocketInterface(account.ws_url)],
+      sockets: [new ImpatientSocket(account.ws_url)],
       uri: `sip:${account.extension}@${new URL(account.ws_url).hostname}`,
       password: account.password,
       // Segundos entre intentos si se cae la centralita: cada llamada de ese rato iría al buzón.

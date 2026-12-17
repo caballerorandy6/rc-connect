@@ -4,12 +4,12 @@
 //! Si la aplicación se para, las llamadas siguen y se pone al día al volver.
 
 use std::{
-    io::SeekFrom,
+    io::{ErrorKind, SeekFrom},
     path::{Path as FilePath, PathBuf},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Result, anyhow};
 use axum::{
     Json,
     extract::{Path, State},
@@ -26,6 +26,7 @@ use uuid::Uuid;
 
 use crate::{
     access::Permission,
+    audio::{self, Store},
     auth::CurrentUser,
     call_log::{CallRef, record},
     calls::{Event, EventKind, Target, Topic, Unreached},
@@ -37,6 +38,9 @@ use crate::{
 
 const POLL: Duration = Duration::from_millis(400);
 const SHARE: Duration = Duration::from_secs(1);
+const TIDY: Duration = Duration::from_secs(5);
+/// Sin llamadas durante este rato, lo ya leído se borra: lleva teléfonos.
+const QUIET: Duration = Duration::from_secs(60);
 const MAX_READ: u64 = 1 << 20;
 /// Lo que anota la centralita al arrancar.
 const RESTARTED: &str = "restarted";
@@ -44,8 +48,8 @@ const RESTARTED: &str = "restarted";
 /// Dónde está la centralita y cómo entra el navegador.
 #[derive(Clone, Debug)]
 pub struct Voice {
-    /// Carpeta con `eventos/eventos.csv`, `mensajes/`, `grabaciones/` y `horarios/`.
-    pub dir: PathBuf,
+    /// Su carpeta tiene `eventos/eventos.csv`, `mensajes/`, `grabaciones/` y `horarios/`.
+    pub store: Store,
     pub ws_url: String,
     pub turn_url: String,
     /// Clave común de la demo. La versión real necesita una temporal por persona.
@@ -199,42 +203,72 @@ pub async fn write_hours(pool: &PgPool, dir: &FilePath) -> Result<()> {
     Ok(())
 }
 
-/// Lee sin parar lo que anota la centralita.
-pub async fn follow(pool: PgPool, dir: PathBuf) {
-    let path = dir.join("eventos/eventos.csv");
+/// Lee sin parar lo que anota la centralita y cuida de los audios.
+pub async fn follow(pool: PgPool, store: Store) {
+    let path = store.dir.join("eventos/eventos.csv");
+    let mut tidied = Instant::now();
     loop {
-        if let Err(error) = catch_up(&pool, &path).await {
-            tracing::warn!(?error, "no se pudieron leer los eventos de la centralita");
+        match catch_up(&pool, &path).await {
+            Ok(true) if tidied.elapsed() >= TIDY => {
+                if let Err(error) = store.tidy(&pool).await {
+                    tracing::warn!(?error, "no se pudo cuidar de los audios");
+                    monitoring::report("audios", &monitoring::name_of(&error));
+                }
+                tidied = Instant::now();
+            }
+            Ok(_) => {}
+            Err(error) => {
+                tracing::warn!(?error, "no se pudieron leer los eventos de la centralita");
+            }
         }
         tokio::time::sleep(POLL).await;
     }
 }
 
 /// Guarda los pasos nuevos y, en la misma transacción, hasta dónde se ha leído.
-pub async fn catch_up(pool: &PgPool, path: &FilePath) -> Result<()> {
-    let mut file = match tokio::fs::File::open(path).await {
-        Ok(file) => file,
-        // Todavía no ha habido llamadas.
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error.into()),
-    };
-    let length = file.metadata().await?.len();
+/// Dice si ya no queda nada por leer.
+///
+/// Lo leído se borra en dos pasos: se aparta el archivo, y la vez siguiente se lee lo que pudiera
+/// haber entrado en ese instante y se elimina. La centralita empieza otro por su cuenta.
+pub async fn catch_up(pool: &PgPool, path: &FilePath) -> Result<bool> {
     let mut tx = pool.begin().await?;
     let position: i64 = sqlx::query_scalar("SELECT position FROM voice_log FOR UPDATE")
         .fetch_one(&mut *tx)
         .await?;
+    let aside = path.with_extension("leido");
+    let is_aside = tokio::fs::try_exists(&aside).await?;
+    let mut file = match tokio::fs::File::open(if is_aside { &aside } else { path }).await {
+        Ok(file) => file,
+        // Todavía no ha habido llamadas.
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(true),
+        Err(error) => return Err(error.into()),
+    };
+    let metadata = file.metadata().await?;
+    let length = metadata.len();
     // Si el archivo es más corto que lo leído, es uno nuevo.
     let start = u64::try_from(position)?;
     let start = if start > length { 0 } else { start };
     if start == length {
-        return Ok(());
+        if is_aside {
+            // Si se cortara aquí, se volvería a leer entero, y los pasos repetidos no cambian nada.
+            sqlx::query("UPDATE voice_log SET position = 0")
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            tokio::fs::remove_file(&aside).await?;
+            return Ok(false);
+        }
+        if length > 0 && metadata.modified()?.elapsed().unwrap_or_default() >= QUIET {
+            tokio::fs::rename(path, &aside).await?;
+        }
+        return Ok(true);
     }
     file.seek(SeekFrom::Start(start)).await?;
     let mut bytes = Vec::new();
     file.take(MAX_READ).read_to_end(&mut bytes).await?;
     // La última línea puede estar a medio escribir.
     let Some(end) = bytes.iter().rposition(|byte| *byte == b'\n') else {
-        return Ok(());
+        return Ok(false);
     };
     // El mismo turno que usan las simulaciones y el reinicio de la demo.
     sqlx::query("SELECT now FROM demo_clock FOR UPDATE")
@@ -269,7 +303,7 @@ pub async fn catch_up(pool: &PgPool, path: &FilePath) -> Result<()> {
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(())
+    Ok(false)
 }
 
 /// Un fallo de los datos se repetiría siempre; uno de la base de datos se puede reintentar.
@@ -580,8 +614,8 @@ async fn audio(
     id: Uuid,
     voicemail: bool,
 ) -> Result<impl IntoResponse + use<>, AppError> {
-    let found: Option<(Uuid, Uuid, String)> = sqlx::query_as(
-        "SELECT k.organization_id, k.location_id, v.voice_id
+    let found: Option<(Uuid, Uuid, Option<Uuid>, String)> = sqlx::query_as(
+        "SELECT k.organization_id, k.location_id, k.contact_id, v.voice_id
          FROM voice_calls v JOIN calls k ON k.id = v.call_id
          WHERE k.id = $1 AND CASE WHEN $2 THEN v.has_voicemail ELSE v.has_recording END",
     )
@@ -589,7 +623,9 @@ async fn audio(
     .bind(voicemail)
     .fetch_optional(&state.pool)
     .await?;
-    let (Some(voice), Some((organization_id, location_id, name))) = (&state.voice, found) else {
+    let (Some(voice), Some((organization_id, location_id, contact_id, name))) =
+        (&state.voice, found)
+    else {
         return Err(AppError::NotFound);
     };
     let can = |permission| {
@@ -603,9 +639,14 @@ async fn audio(
     let allowed = voicemail || can(Permission::HearRecordings);
     // Primero se anota: si no se puede registrar, no se entrega el audio.
     sqlx::query(
-        "INSERT INTO recording_access (call_id, user_id, allowed, voicemail) VALUES ($1, $2, $3, $4)",
+        "INSERT INTO recording_access
+             (call_id, organization_id, location_id, contact_id, user_id, allowed, voicemail)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(id)
+    .bind(organization_id)
+    .bind(location_id)
+    .bind(contact_id)
     .bind(user.id)
     .bind(allowed)
     .bind(voicemail)
@@ -614,10 +655,12 @@ async fn audio(
     if !allowed {
         return Err(AppError::Forbidden);
     }
-    let folder = if voicemail { "mensajes" } else { "grabaciones" };
-    let audio = tokio::fs::read(voice.dir.join(format!("{folder}/{name}.wav")))
-        .await
-        .context("falta el archivo de audio")?;
+    let folder = if voicemail {
+        audio::VOICEMAILS
+    } else {
+        audio::RECORDINGS
+    };
+    let audio = voice.store.load(folder, &name).await?;
     Ok(([(header::CONTENT_TYPE, "audio/wav")], audio))
 }
 

@@ -168,8 +168,11 @@ async fn advance_clock(
     (status = NO_CONTENT),
     (status = INTERNAL_SERVER_ERROR, body = ErrorBody),
 ))]
-async fn reset(State(pool): State<PgPool>) -> Result<StatusCode, AppError> {
-    seed::reset(&pool).await?;
+async fn reset(State(state): State<AppState>) -> Result<StatusCode, AppError> {
+    seed::reset(&state.pool).await?;
+    if let Some(voice) = &state.voice {
+        voice.store.clear().await?;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

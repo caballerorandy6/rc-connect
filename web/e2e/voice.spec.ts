@@ -365,6 +365,16 @@ test("con la grabación activada se avisa antes, y después se puede escuchar lo
   // El aviso dura más de cuatro segundos: no está dentro.
   expect(tones.seconds).toBeGreaterThan(0.5);
   expect(tones.seconds).toBeLessThan(4);
+
+  // Al poco tiempo el archivo queda cifrado, y quien tiene permiso lo sigue oyendo.
+  const files = () =>
+    execFileSync("docker", ["compose", "exec", "-T", "centralita", "ls", "/var/spool/asterisk/grabaciones"], {
+      cwd: "..",
+      encoding: "utf8",
+    });
+  await expect.poll(files, { timeout: 20_000 }).toMatch(/^[\d.]+\.cifrado\n$/);
+  const address = await recording.evaluate((element: HTMLAudioElement) => element.src);
+  expect((await (await marcos.request.get(address)).body()).subarray(0, 4).toString()).toBe("RIFF");
   await checkPage(marcos);
 });
 
@@ -399,4 +409,18 @@ test("si la centralita rechaza al teléfono mientras arranca, vuelve a intentarl
   await page.getByRole("button", { name: "Lucía Ferrer" }).click();
   await expect.poll(() => rejected).toBe(1);
   await expect(phone(page).getByText(/Teléfono listo/)).toBeVisible({ timeout: 10_000 });
+});
+
+test("si la centralita ni contesta ni rechaza, el teléfono no se queda esperando", async ({ page }) => {
+  let attempts = 0;
+  await page.routeWebSocket(/:8090/, async (socket) => {
+    attempts++;
+    // La primera conexión se queda a medias para siempre, como al arrancar la centralita.
+    if (attempts === 1) await new Promise(() => {});
+    socket.connectToServer();
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Lucía Ferrer" }).click();
+  await expect(phone(page).getByText(/Teléfono listo/)).toBeVisible({ timeout: 12_000 });
+  expect(attempts).toBe(2);
 });

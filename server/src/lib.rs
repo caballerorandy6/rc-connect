@@ -1,4 +1,5 @@
 pub mod access;
+pub mod audio;
 pub mod auth;
 pub mod call_log;
 pub mod calls;

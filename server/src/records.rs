@@ -99,12 +99,13 @@ pub async fn recording_audio(
     user: CurrentUser,
     Path(id): Path<Uuid>,
 ) -> Result<impl IntoResponse, AppError> {
-    let (organization_id, location_id): (Uuid, Uuid) =
-        sqlx::query_as("SELECT organization_id, location_id FROM recordings WHERE id = $1")
-            .bind(id)
-            .fetch_optional(&pool)
-            .await?
-            .ok_or(AppError::NotFound)?;
+    let (organization_id, location_id, contact_id): (Uuid, Uuid, Uuid) = sqlx::query_as(
+        "SELECT organization_id, location_id, contact_id FROM recordings WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&pool)
+    .await?
+    .ok_or(AppError::NotFound)?;
     let can = |permission| {
         !user
             .roles_with(permission, organization_id, location_id)
@@ -116,9 +117,14 @@ pub async fn recording_audio(
     let allowed = can(Permission::HearRecordings);
     // Primero se anota: si no se puede registrar, no se entrega el audio.
     sqlx::query(
-        "INSERT INTO recording_access (recording_id, user_id, allowed) VALUES ($1, $2, $3)",
+        "INSERT INTO recording_access
+             (recording_id, organization_id, location_id, contact_id, user_id, allowed)
+         VALUES ($1, $2, $3, $4, $5, $6)",
     )
     .bind(id)
+    .bind(organization_id)
+    .bind(location_id)
+    .bind(contact_id)
     .bind(user.id)
     .bind(allowed)
     .execute(&pool)
@@ -182,10 +188,8 @@ pub async fn recording_access(
                 a.voicemail, a.allowed
          FROM recording_access a
          JOIN users u ON u.id = a.user_id
-         LEFT JOIN recordings r ON r.id = a.recording_id
-         LEFT JOIN calls k ON k.id = a.call_id
-         LEFT JOIN contacts c ON c.id = COALESCE(r.contact_id, k.contact_id)
-         JOIN locations l ON l.id = COALESCE(r.location_id, k.location_id)
+         LEFT JOIN contacts c ON c.id = a.contact_id
+         JOIN locations l ON l.id = a.location_id
          WHERE EXISTS (
              SELECT 1 FROM unnest($1::uuid[], $2::uuid[]) AS s (organization_id, location_id)
              WHERE s.organization_id = l.organization_id
