@@ -7,6 +7,8 @@ test.skip(({ viewport }) => (viewport?.width ?? 0) < 1000, "solo en ordenador");
 
 test.beforeEach(async ({ request }) => {
   expect((await request.post("/api/demo/reset")).ok()).toBe(true);
+  // La centralita tarda hasta un segundo en olvidar los ajustes de la prueba anterior.
+  await lineIs("abierta,0");
 });
 
 /** macOS no da el micrófono al Chrome de las pruebas: cada persona emite su propio tono. */
@@ -276,6 +278,11 @@ async function setClinic(page: Page, changes: { closed_days?: string[]; menu?: b
   const { id, days, closed_days, menu, record } = clinics.find(({ number }: { number: string }) => number === "8001");
   const saved = await page.request.put(`/api/clinics/${id}`, { data: { days, closed_days, menu, record, ...changes } });
   expect(saved.ok()).toBe(true);
+  await lineIs(state);
+}
+
+/** Espera a que la centralita tenga así el número de Clínica Jacaranda. */
+async function lineIs(state: string) {
   const args = ["compose", "exec", "-T", "centralita", "sh", "/usr/local/bin/estado.sh", "8001"];
   await expect.poll(() => execFileSync("docker", args, { cwd: "..", encoding: "utf8" })).toBe(state);
 }
