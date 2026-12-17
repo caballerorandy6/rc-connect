@@ -24,6 +24,8 @@ function readPresence(body: string): Presence {
   return note === "Unavailable" ? "offline" : "busy";
 }
 
+const RETRY_MS = 2000;
+
 const NOBODY: { extension: string }[] = [];
 
 /** El teléfono del navegador. El audio va directo a la centralita, sin pasar por la aplicación. */
@@ -64,6 +66,7 @@ export function usePhone(
       connection_recovery_min_interval: 1,
       connection_recovery_max_interval: 4,
     });
+    let retry: ReturnType<typeof setTimeout> | undefined;
     phone.on("registered", () => {
       setOnline(true);
       for (const { extension } of colleagues) {
@@ -76,7 +79,12 @@ export function usePhone(
       }
     });
     phone.on("unregistered", () => setOnline(false));
-    phone.on("registrationFailed", () => setOnline(false));
+    phone.on("registrationFailed", () => {
+      setOnline(false);
+      // La biblioteca no repite un registro rechazado, y sin él las llamadas irían al buzón.
+      clearTimeout(retry);
+      retry = setTimeout(() => phone.isConnected() && phone.register(), RETRY_MS);
+    });
     phone.on("disconnected", () => {
       setOnline(false);
       setPresence({});
@@ -145,6 +153,7 @@ export function usePhone(
       window.removeEventListener("beforeunload", warn);
       window.removeEventListener("pagehide", leave);
       window.removeEventListener("pageshow", comeBack);
+      clearTimeout(retry);
       phone.stop();
       ua.current = null;
       session.current = null;

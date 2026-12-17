@@ -133,14 +133,24 @@ test("suenan dos puestos, contesta uno, cambia de pantalla y pasa la llamada", a
   for (const text of ["Ana Ejemplo", "8001", "Contestada", "2"]) await expect(calls.nth(1)).toContainText(text);
 });
 
+/** Cierra las sesiones que queden en otras pestañas del equipo: su teléfono contaría como conectado. */
+const signEveryoneOut = () =>
+  execFileSync(
+    "docker",
+    ["compose", "exec", "-T", "db", "psql", "-U", "rc_connect", "-d", "rc_connect", "-c", "DELETE FROM sessions"],
+    { cwd: "..", stdio: "pipe" },
+  );
+
 test("cada clínica recibe solo sus llamadas", async ({ browser }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(150_000);
+  signEveryoneOut();
   const [patient, lucia] = await Promise.all([
     open(browser, PATIENT, "/paciente"),
     agent(browser, "Lucía Ferrer", LUCIA),
   ]);
   const warning = (clinic: string) => patient.getByText(`${clinic}: no hay nadie conectado`);
-  await expect(warning("Clínica Cedro"), "Cierra antes cualquier pestaña abierta con Tomás Rey").toBeVisible();
+  // Una pestaña en segundo plano puede tardar un minuto en enterarse: Chrome frena sus temporizadores.
+  await expect(warning("Clínica Cedro")).toBeVisible({ timeout: 75_000 });
   await expect(warning("Clínica Jacaranda")).toBeHidden();
   const tomas = await agent(browser, "Tomás Rey", TOMAS);
   await expect(warning("Clínica Cedro")).toBeHidden();
@@ -274,4 +284,22 @@ test("si la centralita se reinicia en plena llamada, el paciente queda en la ban
   execFileSync("docker", ["compose", "up", "--detach", "--wait", "centralita"], { cwd: "..", stdio: "pipe" });
   await expect(lucia.getByRole("button", { name: "Tomar la llamada de Ana Ejemplo" })).toBeVisible({ timeout: 15_000 });
   await expect(phone(lucia).getByText(/Teléfono listo/)).toBeVisible({ timeout: 15_000 });
+});
+
+test("si la centralita rechaza al teléfono mientras arranca, vuelve a intentarlo solo", async ({ page }) => {
+  let rejected = 0;
+  await page.routeWebSocket(/:8090/, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const text = String(message);
+      if (!text.startsWith("REGISTER") || rejected > 0) return server.send(message);
+      rejected++;
+      const copied = text.split("\r\n").filter((line) => /^(Via|From|To|Call-ID|CSeq):/i.test(line));
+      socket.send(["SIP/2.0 503 Service Unavailable", ...copied, "Content-Length: 0", "", ""].join("\r\n"));
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Lucía Ferrer" }).click();
+  await expect.poll(() => rejected).toBe(1);
+  await expect(phone(page).getByText(/Teléfono listo/)).toBeVisible({ timeout: 10_000 });
 });
