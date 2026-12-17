@@ -4,6 +4,7 @@ import { dateLocale, type Locale, messages } from "./i18n";
 import { History } from "./History";
 import { Icon } from "./Icon";
 import { openTask } from "./openTask";
+import type { Recipient } from "./Messages";
 import { phoneText } from "./phoneText";
 import { Tabs } from "./Tabs";
 import { fromClinicTime, toClinicTime } from "./time";
@@ -15,7 +16,13 @@ type Text = (typeof messages)["es"];
 
 const ATTEMPTS = ["contacted", "no_answer", "busy", "voicemail"] as const;
 
-export function Inbox({ locale, tasks }: { locale: Locale; tasks: Tasks }) {
+interface InboxProps {
+  locale: Locale;
+  tasks: Tasks;
+  onWrite: (to: Recipient) => void;
+}
+
+export function Inbox({ locale, tasks, onWrite }: InboxProps) {
   const { list, offline, load } = tasks;
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -97,6 +104,7 @@ export function Inbox({ locale, tasks }: { locale: Locale; tasks: Tasks }) {
             busy={busy}
             act={act}
             correct={correct}
+            onWrite={onWrite}
           />
         ))}
       </ol>
@@ -113,11 +121,12 @@ interface TaskItemProps {
   busy: boolean;
   act: (task: Task, action: Action, success: string) => Promise<boolean>;
   correct: (task: Task, body: Schemas["Correction"]) => Promise<boolean>;
+  onWrite: (to: Recipient) => void;
 }
 
 const minutes = (seconds: number) => Math.floor(seconds / 60);
 
-function TaskItem({ task, open, onOpen, now, locale, busy, act, correct }: TaskItemProps) {
+function TaskItem({ task, open, onOpen, now, locale, busy, act, correct, onWrite }: TaskItemProps) {
   const t = messages[locale];
   const name = task.contact ?? t.unknownCaller;
   const overdue = task.reasons.includes("overdue");
@@ -169,14 +178,14 @@ function TaskItem({ task, open, onOpen, now, locale, busy, act, correct }: TaskI
         </div>
       </div>
       {/* Al tomarla, la ficha vuelve a salir: ya es de quien la tomó. */}
-      {open && <File key={String(task.mine)} task={task} name={name} now={now} locale={locale} busy={busy} act={act} correct={correct} />}
+      {open && <File key={String(task.mine)} task={task} name={name} now={now} locale={locale} busy={busy} act={act} correct={correct} onWrite={onWrite} />}
     </li>
   );
 }
 
 type FileProps = Omit<TaskItemProps, "open" | "onOpen"> & { name: string };
 
-function File({ task, name, now, locale, busy, act, correct }: FileProps) {
+function File({ task, name, now, locale, busy, act, correct, onWrite }: FileProps) {
   const t = messages[locale];
   const time = new Intl.DateTimeFormat(dateLocale[locale], {
     dateStyle: "medium",
@@ -243,6 +252,18 @@ function File({ task, name, now, locale, busy, act, correct }: FileProps) {
           onClick={() => void act(task, { action: "release" }, t.released(name))}
         >
           {t.release}
+        </button>
+      )}
+      {task.contact_id && task.contact && task.phone && (
+        <button
+          type="button"
+          className="action quiet"
+          aria-label={t.writeTo(name)}
+          onClick={() =>
+            onWrite({ contact_id: task.contact_id!, contact: task.contact!, phone: task.phone!, location: task.location })
+          }
+        >
+          {t.write}
         </button>
       )}
       <History task={task} busy={busy} locale={locale} />

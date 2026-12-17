@@ -2,6 +2,7 @@
 const PATHS = {
   inbox: "M4 13h4l2 3h4l2-3h4M4 13l3-8h10l3 8v6H4z",
   calls: "M4 6h16M4 12h16M4 18h10",
+  messages: "M4 5h16v11H10l-4 4v-4H4zM8 9h8M8 12h5",
   contacts: "M4 5h16v14H4zM9 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM6 16c.5-1.5 1.5-2 3-2s2.5.5 3 2M15 10h2M15 14h2",
   settings: "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5M12 13v3l2 1",
   results: "M5 20V11M12 20V4M19 20v-6",

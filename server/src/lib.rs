@@ -16,6 +16,7 @@ pub mod seed;
 pub mod settings;
 pub mod simulator;
 pub mod tasks;
+pub mod texting;
 pub mod voice;
 
 /// Migraciones incluidas en el programa.

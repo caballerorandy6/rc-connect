@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Schemas } from "./client";
 import { type Locale, messages } from "./i18n";
+import { Texts } from "./Texts";
 import { usePhone } from "./usePhone";
 
 const nothing = () => {};
@@ -87,6 +88,7 @@ export function Caller({ locale }: { locale: Locale }) {
           </>
         )}
       </div>
+      <Texts locale={locale} />
     </div>
   );
 }

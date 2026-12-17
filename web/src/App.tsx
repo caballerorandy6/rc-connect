@@ -127,6 +127,7 @@ export function App() {
                 <Icon name={option} />
                 {t[option]}
                 {option === "inbox" && tasks.list && <span className="count">{tasks.list.tasks.length}</span>}
+                {option === "messages" && Boolean(tasks.list?.unread) && <span className="count">{tasks.list!.unread}</span>}
               </a>
             ))}
           </nav>

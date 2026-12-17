@@ -3,6 +3,7 @@ import type { Schemas } from "./client";
 export const SECTIONS = {
   inbox: "/por-llamar",
   calls: "/llamadas",
+  messages: "/mensajes",
   contacts: "/contactos",
   settings: "/ajustes",
   results: "/resultados",
@@ -22,6 +23,7 @@ export function sectionsFor(me: Pick<Schemas["Me"], "memberships" | "is_platform
   const allowed: Record<Section, boolean> = {
     inbox: identity,
     calls: identity,
+    messages: identity,
     contacts: identity,
     settings: owner || roles.has("supervisor"),
     results: owner || roles.has("marketing"),

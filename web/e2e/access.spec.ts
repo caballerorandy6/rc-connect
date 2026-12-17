@@ -7,9 +7,9 @@ test.beforeEach(async ({ request }) => {
 
 const views = {
   "Alex Prado": ["Empresas"],
-  "Elena Duarte": ["Por llamar", "Llamadas", "Contactos", "Ajustes", "Resultados", "Movimientos", "Oferta por clínica", "Acceso a grabaciones"],
-  "Marcos Vidal": ["Por llamar", "Llamadas", "Contactos", "Ajustes"],
-  "Lucía Ferrer": ["Por llamar", "Llamadas", "Contactos"],
+  "Elena Duarte": ["Por llamar", "Llamadas", "Mensajes", "Contactos", "Ajustes", "Resultados", "Movimientos", "Oferta por clínica", "Acceso a grabaciones"],
+  "Marcos Vidal": ["Por llamar", "Llamadas", "Mensajes", "Contactos", "Ajustes"],
+  "Lucía Ferrer": ["Por llamar", "Llamadas", "Mensajes", "Contactos"],
   "Nadia Soto": ["Resultados"],
 };
 
@@ -44,7 +44,9 @@ test("recepción ve su sede y marketing no ve nombres", async ({ page }) => {
   await enterAs(page, "Lucía Ferrer");
   await goTo(page, "Contactos");
   await expect(page.getByRole("row")).toHaveCount(4);
-  await expect(page.getByRole("cell", { name: "Clínica Jacaranda" })).toHaveCount(3);
+  for (const name of ["Ana Ejemplo", "Luis Muestra", "Carmen Prueba"]) {
+    await expect(page.getByRole("cell", { name }).first()).toBeVisible();
+  }
   await expect(page.getByRole("button", { name: /Escuchar/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Salir" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Entrar" })).toBeVisible();

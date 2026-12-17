@@ -166,6 +166,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/contacts/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["write"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/contacts/{id}/messages/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Abrir la conversación marca como leído lo que se entrega. */
+        post: operations["open_thread"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["conversations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/demo/caller": {
         parameters: {
             query?: never;
@@ -274,6 +323,24 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["reset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/demo/texts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lo que se ve en el teléfono inventado del paciente. */
+        get: operations["demo_texts"];
+        put?: never;
+        /** El paciente inventado escribe a la clínica. */
+        post: operations["demo_reply"];
         delete?: never;
         options?: never;
         head?: never;
@@ -699,6 +766,20 @@ export interface components {
              */
             recording_id?: string | null;
         };
+        Conversation: {
+            contact: string;
+            /** Format: uuid */
+            contact_id: string;
+            /** Format: date-time */
+            last_at: string;
+            /** @description El último lo escribió el paciente. */
+            last_incoming: boolean;
+            last_text: string;
+            location: string;
+            phone: string;
+            /** Format: int64 */
+            unread: number;
+        };
         Correction: {
             outcome: components["schemas"]["Outcome"];
             reason: string;
@@ -876,6 +957,9 @@ export interface components {
         MyPhone: {
             phone?: components["schemas"]["Phone"] | null;
         };
+        NewMessage: {
+            body: string;
+        };
         Offer: {
             clinics: components["schemas"]["ClinicOffer"][];
             /** Format: int64 */
@@ -1015,6 +1099,11 @@ export interface components {
             can_release: boolean;
             /** @description Sin nombre: no se sabe quién llamó. */
             contact?: string | null;
+            /**
+             * Format: uuid
+             * @description Para escribirle. Vacío: no se sabe quién llamó.
+             */
+            contact_id?: string | null;
             /** Format: date-time */
             due_at: string;
             kind: components["schemas"]["TaskKind"];
@@ -1061,9 +1150,29 @@ export interface components {
              */
             now: string;
             tasks: components["schemas"]["Task"][];
+            /**
+             * Format: int64
+             * @description Mensajes de pacientes que nadie ha leído.
+             */
+            unread: number;
         };
         /** @enum {string} */
         TaskStatus: "open" | "booked" | "dismissed" | "joined" | "answered";
+        TextMessage: {
+            /** Format: date-time */
+            at: string;
+            body: string;
+            /** Format: int64 */
+            id: number;
+            /** @description Quién lo escribió en la clínica. Vacío: el paciente. */
+            person?: string | null;
+        };
+        Thread: {
+            /** @description Del más antiguo al más reciente. */
+            messages: components["schemas"]["TextMessage"][];
+            /** @description Pidió no recibir mensajes. */
+            no_texts: boolean;
+        };
         /**
          * @description Lo que elige quien llama en el menú.
          * @enum {string}
@@ -1514,6 +1623,125 @@ export interface operations {
             };
         };
     };
+    write: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewMessage"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    open_thread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Thread"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    conversations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"][];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     demo_caller: {
         parameters: {
             query?: never;
@@ -1706,6 +1934,70 @@ export interface operations {
                 content?: never;
             };
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    demo_texts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TextMessage"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    demo_reply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewMessage"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

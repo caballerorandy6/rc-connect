@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { api, type Schemas } from "./client";
 import { Settings } from "./Settings";
 import { Inbox } from "./Inbox";
+import { Messages, type Recipient } from "./Messages";
 import { type Chosen, Ledger, OfferSection, Results } from "./Panel";
 import { Table } from "./Table";
 import { dateLocale, type Locale, messages } from "./i18n";
@@ -169,6 +170,7 @@ function Workspace({ me, locale, section, tasks, callsEnded, navigate }: Workspa
   const [actionFailed, setActionFailed] = useState(false);
   // Campaña cuyos movimientos se miran; null es el origen desconocido.
   const [chosen, setChosen] = useState<Chosen | null>(null);
+  const [recipient, setRecipient] = useState<Recipient | null>(null);
   const t = messages[locale];
   const date = new Intl.DateTimeFormat(dateLocale[locale], {
     dateStyle: "medium",
@@ -208,7 +210,16 @@ function Workspace({ me, locale, section, tasks, callsEnded, navigate }: Workspa
     }
   }
 
-  if (section === "inbox") return <Inbox locale={locale} tasks={tasks} />;
+  // Si todos son de la misma, repetirla en cada fila no dice nada.
+  const severalClinics = new Set(data?.contacts?.map(({ location }) => location)).size > 1;
+
+  function write(to: Recipient) {
+    setRecipient(to);
+    navigate(SECTIONS.messages);
+  }
+
+  if (section === "inbox") return <Inbox locale={locale} tasks={tasks} onWrite={write} />;
+  if (section === "messages") return <Messages locale={locale} to={recipient} onOpen={setRecipient} onRead={tasks.load} />;
   if (!data) {
     return failed ? (
       <Failure text={t.accessError} retry={t.retry} onRetry={load} />
@@ -291,13 +302,29 @@ function Workspace({ me, locale, section, tasks, callsEnded, navigate }: Workspa
           main
           title={t.contacts}
           empty={t.empty}
-          head={[t.name, t.phone, t.location, t.campaign, t.notes, t.recording]}
+          head={[
+            t.name,
+            t.phone,
+            t.message,
+            ...(severalClinics ? [t.location] : []),
+            t.campaign,
+            t.notes,
+            ...(data.contacts.some((row) => row.recording_id) ? [t.recording] : []),
+          ]}
           textColumn={t.notes}
           rows={data.contacts.map((row) => [
             row.id,
             <Who name={row.name} unknown={t.unknownCaller} />,
             phoneText(row.phone),
-            row.location,
+            <button
+              type="button"
+              className="action quiet"
+              aria-label={t.writeTo(row.name)}
+              onClick={() => write({ contact_id: row.id, contact: row.name, phone: row.phone, location: row.location })}
+            >
+              {t.write}
+            </button>,
+            ...(severalClinics ? [row.location] : []),
             row.campaign ?? t.unknownSource,
             row.notes,
             row.recording_id && (

@@ -1,0 +1,99 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, test, vi } from "vitest";
+import type { Schemas } from "./client";
+import { Messages } from "./Messages";
+import { fakeServer } from "./test/fakes";
+
+const ana = { contact_id: "ana", contact: "Ana Ejemplo", phone: "+17135550100", location: "Clínica Jacaranda" };
+const conversation: Schemas["Conversation"] = {
+  ...ana,
+  last_text: "Sí, a las cinco",
+  last_at: "2026-12-16T15:00:00Z",
+  last_incoming: true,
+  unread: 1,
+};
+const thread: Schemas["Thread"] = {
+  no_texts: false,
+  messages: [
+    { id: 1, body: "¿Le llamamos hoy?", at: "2026-12-16T14:59:00Z", person: "Lucía Ferrer" },
+    { id: 2, body: "Sí, a las cinco", at: "2026-12-16T15:00:00Z", person: null },
+  ],
+};
+
+const show = (routes: Parameters<typeof fakeServer>[0], to: typeof ana | null = null) => {
+  const sent = fakeServer(routes);
+  const onOpen = vi.fn();
+  const onRead = vi.fn(async () => {});
+  render(<Messages locale="es" to={to} onOpen={onOpen} onRead={onRead} />);
+  return { sent, onOpen, onRead };
+};
+
+test("deja claro que no se envía nada y cómo empezar", async () => {
+  show({ "GET /api/conversations": { body: [] } });
+  expect(await screen.findByText("Todavía no hay mensajes.")).toBeTruthy();
+  expect(screen.getByText(/los mensajes no se envían/)).toBeTruthy();
+});
+
+test("mirar la lista no marca nada como leído; abrirla, sí", async () => {
+  const { sent, onOpen } = show({ "GET /api/conversations": { body: [conversation] } });
+  expect(await screen.findByText("1 sin leer")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Ana Ejemplo" }));
+  expect(onOpen).toHaveBeenCalledWith(conversation);
+  expect(sent.every(({ route }) => route.startsWith("GET"))).toBe(true);
+});
+
+test("enseña quién escribió cada mensaje y envía uno nuevo", async () => {
+  const { sent, onRead } = show(
+    {
+      "GET /api/conversations": { body: [conversation] },
+      "POST /api/contacts/ana/messages/open": { body: thread },
+      "POST /api/contacts/ana/messages": {},
+    },
+    ana,
+  );
+  const file = await screen.findByRole("region", { name: "Conversación con Ana Ejemplo" });
+  await waitFor(() => expect(within(file).getAllByRole("listitem")).toHaveLength(2));
+  expect(within(file).getByText(/^Lucía Ferrer/)).toBeTruthy();
+  expect(within(file).getByText(/^Paciente/)).toBeTruthy();
+  expect(onRead).toHaveBeenCalled();
+
+  const user = userEvent.setup();
+  const field = within(file).getByLabelText("Mensaje") as HTMLTextAreaElement;
+  expect((within(file).getByRole("button", { name: "Enviar" }) as HTMLButtonElement).disabled).toBe(true);
+  await user.click(within(file).getByRole("button", { name: "Texto en inglés" }));
+  expect(field.value).toMatch(/^Hi Ana, we received your call to Clínica Jacaranda/);
+  await user.clear(field);
+  await user.type(field, "Hasta luego");
+  await user.click(within(file).getByRole("button", { name: "Enviar" }));
+  await waitFor(() => expect(field.value).toBe(""));
+  expect(sent.find(({ route }) => route === "POST /api/contacts/ana/messages")!.body).toEqual({ body: "Hasta luego" });
+});
+
+test("si falla el envío, el texto no se pierde", async () => {
+  show(
+    {
+      "GET /api/conversations": { body: [] },
+      "POST /api/contacts/ana/messages/open": { body: { no_texts: false, messages: [] } },
+      "POST /api/contacts/ana/messages": { status: 500 },
+    },
+    ana,
+  );
+  const field = (await screen.findByLabelText("Mensaje")) as HTMLTextAreaElement;
+  await userEvent.type(field, "Hola");
+  await userEvent.click(screen.getByRole("button", { name: "Enviar" }));
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("No se pudo enviar"));
+  expect(field.value).toBe("Hola");
+});
+
+test("a quien pidió no recibir mensajes no se le puede escribir", async () => {
+  show(
+    {
+      "GET /api/conversations": { body: [conversation] },
+      "POST /api/contacts/ana/messages/open": { body: { ...thread, no_texts: true } },
+    },
+    ana,
+  );
+  expect(await screen.findByText(/pidió no recibir mensajes/)).toBeTruthy();
+  expect(screen.queryByLabelText("Mensaje")).toBeNull();
+});

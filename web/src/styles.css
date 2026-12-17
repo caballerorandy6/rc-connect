@@ -1121,6 +1121,65 @@ main > .action {
   margin-top: 1.5rem;
 }
 
+/* ---------- Mensajes ---------- */
+
+.last-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bubbles {
+  display: grid;
+  gap: 0.75rem;
+  max-height: 24rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.bubbles li {
+  justify-self: start;
+  max-width: 85%;
+}
+
+.bubbles p {
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius);
+  background: var(--quiet);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.bubbles .mine {
+  justify-self: end;
+}
+
+.bubbles .mine p {
+  color: #fff;
+  background: var(--ink);
+}
+
+.bubbles span {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.bubbles .mine span {
+  display: block;
+  text-align: end;
+}
+
+.handset section {
+  display: grid;
+  gap: 1rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line);
+}
+
 /* ---------- Ajustes ---------- */
 
 .settings,

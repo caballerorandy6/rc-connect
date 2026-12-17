@@ -22,6 +22,7 @@ use crate::{
     error::{AppError, ErrorBody},
     hours,
     tasks::{Action, Actor, AttemptResult, Reason, TaskKind, check, reasons},
+    texting,
 };
 
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
@@ -220,6 +221,7 @@ struct TaskRow {
     call_id: Uuid,
     organization_id: Uuid,
     location_id: Uuid,
+    contact_id: Option<Uuid>,
     kind: TaskKind,
     status: String,
     outcome: Outcome,
@@ -258,6 +260,8 @@ pub struct Task {
     outcome: Outcome,
     reasons: Vec<Reason>,
     location: String,
+    /// Para escribirle. Vacío: no se sabe quién llamó.
+    contact_id: Option<Uuid>,
     /// Sin nombre: no se sabe quién llamó.
     contact: Option<String>,
     phone: Option<String>,
@@ -326,6 +330,7 @@ impl Task {
             status: row.status,
             outcome: row.outcome,
             location: row.location,
+            contact_id: row.contact_id,
             contact: row.contact,
             phone: row.phone,
             campaign: row.campaign,
@@ -350,7 +355,7 @@ async fn find_tasks(
     let scope = user.scope(Permission::SeeContacts)?;
     let now = clock::now(connection).await?;
     let rows: Vec<TaskRow> = sqlx::query_as(
-        "SELECT t.call_id, k.organization_id, k.location_id, t.kind, t.status, k.outcome, l.name AS location, c.name AS contact,
+        "SELECT t.call_id, k.organization_id, k.location_id, k.contact_id, t.kind, t.status, k.outcome, l.name AS location, c.name AS contact,
                 COALESCE(c.phone, v.caller) AS phone, c.campaign, u.name AS assignee, t.assignee_id, t.opened_at, t.due_at,
                 t.first_attempt_at, t.contacted_at, t.appointment_at,
                 g.calls, g.last_call_at, g.left_message, g.after_hours, g.topic, g.voicemails
@@ -396,6 +401,8 @@ pub struct TaskList {
     /// La hora con la que se calculan los plazos; en la demo no es la real.
     now: DateTime<Utc>,
     tasks: Vec<Task>,
+    /// Mensajes de pacientes que nadie ha leído.
+    unread: i64,
 }
 
 #[utoipa::path(get, path = "/api/tasks", responses(
@@ -411,6 +418,7 @@ pub async fn tasks(
     Ok(Json(TaskList {
         tasks: find_tasks(&mut connection, &user, None).await?,
         now: clock::now(&mut connection).await?,
+        unread: texting::unread(&mut connection, &user).await?,
     }))
 }
 

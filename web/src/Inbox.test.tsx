@@ -7,12 +7,14 @@ import { fakeServer, task } from "./test/fakes";
 
 const show = (tasks: Schemas["Task"][] | null, offline = false) => {
   const load = vi.fn(async () => {});
+  const onWrite = vi.fn();
   const props = (list: Schemas["Task"][] | null) => ({
     locale: "es" as const,
-    tasks: { list: list && { now: "2026-12-16T15:04:00Z", tasks: list }, offline, load },
+    tasks: { list: list && { now: "2026-12-16T15:04:00Z", tasks: list, unread: 0 }, offline, load },
+    onWrite,
   });
   const { rerender } = render(<Inbox {...props(tasks)} />);
-  return { load, update: (next: Schemas["Task"][]) => rerender(<Inbox {...props(next)} />) };
+  return { load, onWrite, update: (next: Schemas["Task"][]) => rerender(<Inbox {...props(next)} />) };
 };
 
 /** Lo que se envía; pedir el historial de la ficha no cuenta. */

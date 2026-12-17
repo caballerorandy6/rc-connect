@@ -28,6 +28,7 @@ export const task = (changes: Partial<Schemas["Task"]> = {}): Schemas["Task"] =>
   outcome: "missed",
   reasons: [],
   location: "Clínica Jacaranda",
+  contact_id: "ana",
   contact: "Ana Ejemplo",
   phone: "+17135550100",
   mine: false,

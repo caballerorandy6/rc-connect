@@ -8,12 +8,12 @@ const person = (...roles: Schemas["Role"][]) => ({
 });
 
 test("cada rol ve solo sus secciones", () => {
-  expect(sectionsFor(person("reception"))).toEqual(["inbox", "calls", "contacts"]);
-  expect(sectionsFor(person("supervisor"))).toEqual(["inbox", "calls", "contacts", "settings"]);
+  expect(sectionsFor(person("reception"))).toEqual(["inbox", "calls", "messages", "contacts"]);
+  expect(sectionsFor(person("supervisor"))).toEqual(["inbox", "calls", "messages", "contacts", "settings"]);
   expect(sectionsFor(person("marketing"))).toEqual(["results"]);
-  expect(sectionsFor(person("reception", "marketing"))).toEqual(["inbox", "calls", "contacts", "results"]);
+  expect(sectionsFor(person("reception", "marketing"))).toEqual(["inbox", "calls", "messages", "contacts", "results"]);
   expect(sectionsFor(person("owner"))).not.toContain("organizations");
-  expect(sectionsFor(person("owner"))).toHaveLength(8);
+  expect(sectionsFor(person("owner"))).toHaveLength(9);
   expect(sectionsFor({ is_platform_admin: true, memberships: [] })).toEqual(["organizations"]);
   expect(sectionsFor(person())).toEqual([]);
 });

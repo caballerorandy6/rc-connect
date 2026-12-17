@@ -506,6 +506,145 @@
         }
       }
     },
+    "/api/contacts/{id}/messages": {
+      "post": {
+        "operationId": "write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMessage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/contacts/{id}/messages/open": {
+      "post": {
+        "summary": "Abrir la conversación marca como leído lo que se entrega.",
+        "operationId": "open_thread",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Thread"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversations": {
+      "get": {
+        "operationId": "conversations",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Conversation"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/demo/caller": {
       "get": {
         "operationId": "demo_caller",
@@ -685,6 +824,70 @@
         "responses": {
           "204": {},
           "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/demo/texts": {
+      "get": {
+        "summary": "Lo que se ve en el teléfono inventado del paciente.",
+        "operationId": "demo_texts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TextMessage"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "El paciente inventado escribe a la clínica.",
+        "operationId": "demo_reply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMessage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -1819,6 +2022,49 @@
           }
         }
       },
+      "Conversation": {
+        "type": "object",
+        "required": [
+          "contact_id",
+          "contact",
+          "phone",
+          "location",
+          "last_text",
+          "last_at",
+          "last_incoming",
+          "unread"
+        ],
+        "properties": {
+          "contact": {
+            "type": "string"
+          },
+          "contact_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_incoming": {
+            "type": "boolean",
+            "description": "El último lo escribió el paciente."
+          },
+          "last_text": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "unread": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "Correction": {
         "type": "object",
         "required": [
@@ -2462,6 +2708,19 @@
           }
         }
       },
+      "NewMessage": {
+        "type": "object",
+        "required": [
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string",
+            "maxLength": 480,
+            "minLength": 1
+          }
+        }
+      },
       "Offer": {
         "type": "object",
         "required": [
@@ -2955,6 +3214,14 @@
             ],
             "description": "Sin nombre: no se sabe quién llamó."
           },
+          "contact_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Para escribirle. Vacío: no se sabe quién llamó."
+          },
           "due_at": {
             "type": "string",
             "format": "date-time"
@@ -3102,7 +3369,8 @@
         "type": "object",
         "required": [
           "now",
-          "tasks"
+          "tasks",
+          "unread"
         ],
         "properties": {
           "now": {
@@ -3115,6 +3383,11 @@
             "items": {
               "$ref": "#/components/schemas/Task"
             }
+          },
+          "unread": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Mensajes de pacientes que nadie ha leído."
           }
         }
       },
@@ -3127,6 +3400,54 @@
           "joined",
           "answered"
         ]
+      },
+      "TextMessage": {
+        "type": "object",
+        "required": [
+          "id",
+          "body",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "body": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "person": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Quién lo escribió en la clínica. Vacío: el paciente."
+          }
+        }
+      },
+      "Thread": {
+        "type": "object",
+        "required": [
+          "no_texts",
+          "messages"
+        ],
+        "properties": {
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TextMessage"
+            },
+            "description": "Del más antiguo al más reciente."
+          },
+          "no_texts": {
+            "type": "boolean",
+            "description": "Pidió no recibir mensajes."
+          }
+        }
       },
       "Topic": {
         "type": "string",

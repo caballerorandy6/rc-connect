@@ -23,7 +23,7 @@ use uuid::Uuid;
 use crate::{
     auth, call_log, clock,
     error::{AppError, ErrorBody},
-    finance, inbox, monitoring, records, seed, settings,
+    finance, inbox, monitoring, records, seed, settings, texting,
     voice::{self, Voice},
 };
 
@@ -239,6 +239,9 @@ fn api(demo_mode: bool) -> OpenApiRouter<AppState> {
         .routes(routes!(inbox::act))
         .routes(routes!(settings::clinics))
         .routes(routes!(settings::set_clinic))
+        .routes(routes!(texting::conversations))
+        .routes(routes!(texting::open_thread))
+        .routes(routes!(texting::write))
         .routes(routes!(voice::phone))
         .routes(routes!(voice::voicemail))
         .routes(routes!(voice::recording));
@@ -253,6 +256,8 @@ fn api(demo_mode: bool) -> OpenApiRouter<AppState> {
         .routes(routes!(call_log::simulate))
         .routes(routes!(call_log::simulate_morning))
         .routes(routes!(voice::demo_caller))
+        .routes(routes!(texting::demo_texts))
+        .routes(routes!(texting::demo_reply))
 }
 
 pub fn openapi_json() -> anyhow::Result<String> {
