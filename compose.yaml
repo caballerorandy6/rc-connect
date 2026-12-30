@@ -41,6 +41,8 @@ services:
       # La cuenta de correo de los avisos: vacío, no sale ninguno.
       MAIL_URL: ${MAIL_URL:-}
       MAIL_FROM: ${MAIL_FROM:-}
+      # La dirección pública de la aplicación, para el enlace de los avisos: vacío, van sin enlace.
+      APP_URL: ${APP_URL:-}
       # La cuenta del proveedor de fax: vacío, los faxes de las clínicas de verdad no salen ni entran.
       FAXAGE_USERNAME: ${FAXAGE_USERNAME:-}
       FAXAGE_COMPANY: ${FAXAGE_COMPANY:-}

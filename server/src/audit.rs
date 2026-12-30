@@ -6,6 +6,8 @@ use sqlx::PgConnection;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::alerts;
+
 /// Una línea en cada empresa de esa persona.
 pub async fn signed_in(tx: &mut PgConnection, user_id: Uuid) -> sqlx::Result<()> {
     sqlx::query(
@@ -29,8 +31,11 @@ pub async fn rejected(tx: &mut PgConnection, user_id: Option<Uuid>) -> sqlx::Res
          FROM memberships m WHERE m.user_id = $1",
     )
     .bind(user_id)
-    .execute(tx)
+    .execute(&mut *tx)
     .await?;
+    if let Some(user_id) = user_id {
+        alerts::wrong_password(tx, user_id).await;
+    }
     Ok(())
 }
 
@@ -82,8 +87,9 @@ pub async fn viewed(tx: &mut PgConnection, user_id: Uuid, contact_id: Uuid) -> s
     )
     .bind(user_id)
     .bind(contact_id)
-    .execute(tx)
+    .execute(&mut *tx)
     .await?;
+    alerts::opened_record(tx, user_id).await;
     Ok(())
 }
 

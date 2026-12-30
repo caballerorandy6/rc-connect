@@ -50,6 +50,12 @@ test("los faxes se cuentan con sus páginas y con quién los abre o archiva", ()
   expect(tell({ kind: "call_tag", tag: "appointment_requested", removed: false })).toBe("Marcos Vidal puso la etiqueta «Pidió cita» en una llamada");
   expect(tell({ kind: "call_tag", tag: "appointment_booked", removed: true }, "Marcos Vidal", "en")).toBe("Marcos Vidal removed the tag “Appointment booked” from a call");
   expect(tell({ kind: "fax_filed", removed: true }, "Marcos Vidal", "en")).toBe("Marcos Vidal took a fax out of the record");
+  expect(tell({ kind: "alert", alert: "passwords" })).toBe("Se avisó a dirección: muchas contraseñas incorrectas seguidas en la cuenta de Marcos Vidal");
+  expect(tell({ kind: "alert", alert: "records" })).toBe("Se avisó a dirección: Marcos Vidal abrió muchas fichas en poco tiempo");
+  expect(tell({ kind: "alert", alert: "recordings" })).toBe("Se avisó a dirección: Marcos Vidal escuchó muchos audios en poco tiempo");
+  expect(tell({ kind: "alert", alert: "passwords" }, "Marcos Vidal", "en")).toBe("Management was alerted: many wrong passwords in a row for the account of Marcos Vidal");
+  expect(tell({ kind: "alert", alert: "records" }, "Marcos Vidal", "en")).toBe("Management was alerted: Marcos Vidal opened many files in a short time");
+  expect(tell({ kind: "alert", alert: "recordings" }, "Marcos Vidal", "en")).toBe("Management was alerted: Marcos Vidal listened to many recordings in a short time");
   expect(tell({ kind: "settings", changed: ["fax_on", "fax_email"] })).toBe("Marcos Vidal encendió el fax y cambió el correo de aviso de los faxes");
   expect(tell({ kind: "settings", changed: ["voicemail_email"] })).toBe("Marcos Vidal cambió el correo de aviso del buzón de voz");
   expect(tell({ kind: "list", list: "faxes" })).toBe("Marcos Vidal consultó la lista de faxes");

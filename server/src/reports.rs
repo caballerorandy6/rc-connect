@@ -386,7 +386,7 @@ fn duration(seconds: i64) -> String {
 }
 
 /// Un día como se lee en la aplicación: «7 dic 2026» o «Dec 7, 2026».
-fn day_text(day: NaiveDate, english: bool) -> String {
+pub(crate) fn day_text(day: NaiveDate, english: bool) -> String {
     const ENGLISH: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
@@ -401,8 +401,15 @@ fn day_text(day: NaiveDate, english: bool) -> String {
     }
 }
 
-/// El correo de la semana, en el idioma de la empresa. Solo totales.
-fn email(english: bool, location: &str, monday: NaiveDate, figures: &Figures) -> (String, String) {
+/// El correo de la semana, en el idioma de la empresa. Solo totales. Los avisos por accesos fuera
+/// de lo normal van contados, sin decir de quién.
+fn email(
+    english: bool,
+    location: &str,
+    monday: NaiveDate,
+    figures: &Figures,
+    alerts: i64,
+) -> (String, String) {
     let sunday = monday + Days::new(6);
     let Totals {
         calls,
@@ -534,6 +541,12 @@ fn email(english: bool, location: &str, monday: NaiveDate, figures: &Figures) ->
             });
         }
     }
+    lines.push(String::new());
+    lines.push(if english {
+        format!("Alerts for unusual access: {alerts}")
+    } else {
+        format!("Avisos por accesos fuera de lo normal: {alerts}")
+    });
     let subject = if english {
         format!("Weekly report for {location}")
     } else {
@@ -554,7 +567,16 @@ struct Due {
 async fn queue(tx: &mut PgConnection, clinic: &Due, monday: NaiveDate) -> sqlx::Result<()> {
     let figures = figures(tx, clinic.id, monday).await?;
     let english = clinic.default_locale == "en";
-    let (subject, body) = email(english, &clinic.name, monday, &figures);
+    // Los de esta clínica. Los de una cuenta de toda la empresa llegan solo a dirección.
+    let alerts: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM access_alerts
+         WHERE $1 = ANY (location_ids) AND day >= $2 AND day < $2 + 7",
+    )
+    .bind(clinic.id)
+    .bind(monday)
+    .fetch_one(&mut *tx)
+    .await?;
+    let (subject, body) = email(english, &clinic.name, monday, &figures, alerts);
     mail::queue(
         tx,
         clinic.organization_id,
@@ -693,7 +715,7 @@ mod tests {
     #[test]
     fn el_correo_cuenta_la_semana_en_el_idioma_de_la_empresa() {
         let monday = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
-        let (subject, body) = email(false, "Clínica Jacaranda", monday, &week());
+        let (subject, body) = email(false, "Clínica Jacaranda", monday, &week(), 2);
         assert_eq!(subject, "Informe semanal de Clínica Jacaranda");
         assert_eq!(
             body,
@@ -710,19 +732,24 @@ mod tests {
              Citas agendadas esta semana: 9 desde llamadas, 4 sin llamada\n\
              Citas de esta semana: vinieron 10, no vinieron 2, canceladas 1, sin marcar 1\n\n\
              Por persona:\n\
-             - Lucía Ferrer: contestó 80 (3 h 20 min), hizo 30"
+             - Lucía Ferrer: contestó 80 (3 h 20 min), hizo 30\n\n\
+             Avisos por accesos fuera de lo normal: 2"
         );
-        let (subject, body) = email(true, "Clínica Jacaranda", monday, &week());
+        let (subject, body) = email(true, "Clínica Jacaranda", monday, &week(), 0);
         assert_eq!(subject, "Weekly report for Clínica Jacaranda");
         assert!(body.starts_with("Week of Dec 7, 2026 to Dec 13, 2026\n\nCalls received: 144"));
-        assert!(body.ends_with("- Lucía Ferrer: answered 80 (3 h 20 min), made 30"));
+        assert!(body.ends_with(
+            "- Lucía Ferrer: answered 80 (3 h 20 min), made 30\n\nAlerts for unusual access: 0"
+        ));
     }
 
     #[test]
     fn una_semana_sin_nada_no_inventa_apartados() {
         let monday = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
-        let (_, body) = email(false, "Clínica Jacaranda", monday, &Figures::default());
-        assert!(body.ends_with("Citas pedidas: 0. Agendadas: 0"));
+        let (_, body) = email(false, "Clínica Jacaranda", monday, &Figures::default(), 0);
+        assert!(body.ends_with(
+            "Citas pedidas: 0. Agendadas: 0\n\nAvisos por accesos fuera de lo normal: 0"
+        ));
         assert_eq!(
             (duration(29), duration(90), duration(3_600)),
             ("0 min".into(), "2 min".into(), "1 h 0 min".into())

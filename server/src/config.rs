@@ -26,6 +26,8 @@ pub struct Config {
     pub fax: Option<Faxage>,
     /// La cola de AWS por la que entran los mensajes de texto. Sin ella no sale ni entra ninguno de verdad.
     pub sms: Option<AwsSms>,
+    /// La dirección pública de la aplicación, para los enlaces de los avisos. Sin ella no llevan enlace.
+    pub app_url: Option<String>,
 }
 
 fn dsn(name: &str) -> Result<Option<Dsn>> {
@@ -114,6 +116,15 @@ impl Config {
                         .filter(|name| !name.is_empty());
                     // Las claves son las del rol del servidor: no se escriben en ningún sitio.
                     Some(AwsSms::new(region, queue, configuration, None))
+                }
+                _ => None,
+            },
+            app_url: match env::var("APP_URL") {
+                Ok(url) if !url.is_empty() => {
+                    if !url.starts_with("https://") && !url.starts_with("http://") {
+                        bail!("APP_URL debe empezar por https://");
+                    }
+                    Some(url.trim_end_matches('/').to_owned())
                 }
                 _ => None,
             },

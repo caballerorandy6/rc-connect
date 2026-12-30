@@ -131,3 +131,11 @@ test("una actividad larga se enseña por tandas y dice cuántas se ven", async (
   expect(screen.getByText("70 de 70", { selector: "[role=status]" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Ver más" })).toBeNull();
 });
+
+test("un aviso a dirección dice de quién va y en qué clínica, y quien supervisa también puede buscarlo", async () => {
+  const entry: Schemas["ActivityEntry"] = { id: "alert-1-jacaranda", at: call.at, person: "Lucía Ferrer", contact: null, location: "Clínica Jacaranda", kind: "alert", alert: "records" };
+  fakeServer({ "GET /api/activity": { body: body({ entries: [entry] }) } });
+  render(<Activity {...props} seesAll={false} />);
+  expect((await screen.findByRole("listitem")).textContent).toMatch(/Se avisó a dirección: Lucía Ferrer abrió muchas fichas en poco tiempoClínica Jacaranda$/);
+  expect(screen.getByRole("option", { name: "Avisos a dirección" })).toBeTruthy();
+});

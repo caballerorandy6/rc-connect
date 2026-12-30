@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use rc_connect::{
-    MIGRATOR,
+    MIGRATOR, alerts,
     carriers::{AdsCarrier, FaxCarrier, SmsCarrier},
     config::Config,
     fax, mail, monitoring, people, reports, routes, seed, texting, voice,
@@ -104,6 +104,9 @@ async fn serve(config: Config) -> Result<()> {
         seed::ensure_seeded(&pool).await?;
     }
 
+    if let Some(url) = config.app_url {
+        alerts::set_app_url(url);
+    }
     tokio::spawn(reports::follow(pool.clone()));
     if let Some(sender) = config.mail {
         tokio::spawn(mail::follow(pool.clone(), sender));

@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::{
     access::{Permission, Scope},
-    audit,
+    alerts, audit,
     auth::CurrentUser,
     error::{AppError, ErrorBody},
 };
@@ -194,6 +194,7 @@ pub async fn recording_audio(
     if !allowed {
         return Err(AppError::Forbidden);
     }
+    alerts::heard(&mut *pool.acquire().await?, user.id).await;
     Ok(([(header::CONTENT_TYPE, "audio/wav")], demo_tone()))
 }
 

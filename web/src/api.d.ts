@@ -1293,6 +1293,8 @@ export interface components {
              */
             without_call: number;
         };
+        /** @enum {string} */
+        Alert: "passwords" | "records" | "recordings";
         /** @description Una cita, con el paciente y quién la agendó. */
         Appointment: {
             /** Format: date-time */
@@ -2483,6 +2485,10 @@ export interface components {
             change: components["schemas"]["Log"];
             /** @enum {string} */
             kind: "appointment";
+        } | {
+            alert: components["schemas"]["Alert"];
+            /** @enum {string} */
+            kind: "alert";
         };
         WithPassword: {
             password: string;
@@ -2499,7 +2505,7 @@ export interface operations {
     activity: {
         parameters: {
             query?: {
-                kind?: "call" | "outbound" | "task" | "correction" | "message" | "listen" | "settings" | "view" | "sign_in" | "rejected" | "list" | "cost" | "import" | "account" | "fax" | "fax_open" | "fax_filed" | "call_tag" | "appointment";
+                kind?: "call" | "outbound" | "task" | "correction" | "message" | "listen" | "settings" | "view" | "sign_in" | "rejected" | "list" | "cost" | "import" | "account" | "fax" | "fax_open" | "fax_filed" | "call_tag" | "appointment" | "alert";
                 location?: string;
                 person?: string;
                 /** @description Parte del nombre del paciente. */

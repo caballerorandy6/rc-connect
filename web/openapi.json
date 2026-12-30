@@ -38,7 +38,8 @@
                 "fax_open",
                 "fax_filed",
                 "call_tag",
-                "appointment"
+                "appointment",
+                "alert"
               ]
             }
           },
@@ -3681,6 +3682,14 @@
             "description": "Agendadas esta semana sin llamada: en el mostrador o por otro camino."
           }
         }
+      },
+      "Alert": {
+        "type": "string",
+        "enum": [
+          "passwords",
+          "records",
+          "recordings"
+        ]
       },
       "Appointment": {
         "type": "object",
@@ -7545,6 +7554,25 @@
                 "type": "string",
                 "enum": [
                   "appointment"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Se avisó a dirección de un acceso fuera de lo normal. La persona es de quien va el aviso.",
+            "required": [
+              "alert",
+              "kind"
+            ],
+            "properties": {
+              "alert": {
+                "$ref": "#/components/schemas/Alert"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "alert"
                 ]
               }
             }

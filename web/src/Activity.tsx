@@ -11,11 +11,11 @@ import { clockOf, dateOf } from "./time";
 
 type Kind = Schemas["What"]["kind"];
 
-const KINDS: Kind[] = ["call", "outbound", "task", "correction", "message", "fax", "fax_open", "fax_filed", "call_tag", "appointment", "view", "settings", "listen", "list", "sign_in", "rejected", "cost", "import", "account"];
+const KINDS: Kind[] = ["call", "outbound", "task", "correction", "message", "fax", "fax_open", "fax_filed", "call_tag", "appointment", "view", "settings", "listen", "list", "sign_in", "rejected", "alert", "cost", "import", "account"];
 /** Solo lo ve dirección. */
 const PRIVATE: Kind[] = ["listen", "list", "sign_in", "rejected", "cost", "import", "account"];
 /** Lo que no va de ningún paciente. */
-const IMPERSONAL: Kind[] = ["fax", "fax_open", "fax_filed", "settings", "list", "sign_in", "rejected", "cost", "import", "account"];
+const IMPERSONAL: Kind[] = ["fax", "fax_open", "fax_filed", "settings", "list", "sign_in", "rejected", "alert", "cost", "import", "account"];
 const TYPING_MS = 300;
 // La centralita tarda un instante en anotar el final.
 const SETTLE_MS = 1500;

@@ -1,5 +1,6 @@
 pub mod access;
 pub mod activity;
+pub mod alerts;
 pub mod appointments;
 pub mod audio;
 pub mod audit;

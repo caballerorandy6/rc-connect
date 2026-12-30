@@ -78,3 +78,28 @@ test("recepción no ve la actividad, pero sí el recorrido de sus llamadas", asy
   await expect(page.getByRole("list", { name: "Recorrido" })).toContainText("Dejó un mensaje de voz");
   await checkPage(page);
 });
+
+test("cinco contraseñas incorrectas seguidas avisan a dirección y quedan en Actividad", async ({ page, request }) => {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const rejected = await request.post("/api/login", { data: { email: "lucia@demo.example", password: "no-es-esta" } });
+    expect(rejected.status()).toBe(401);
+  }
+  // El correo va a dirección y a quien supervisa su clínica, sin nada de ningún paciente.
+  const emails: { recipient: string; subject: string; body: string }[] = await (await request.get("/api/demo/emails")).json();
+  expect(emails.map((email) => email.recipient).sort()).toEqual(["elena@demo.example", "marcos@demo.example"]);
+  expect(emails[0]?.subject).toBe("Muchas contraseñas incorrectas en una cuenta");
+  expect(emails[0]?.body).toContain("Cuenta: Lucía Ferrer");
+  expect(emails[0]?.body).not.toContain("Ana Ejemplo");
+
+  // Lucía entra bien: el freno de la pantalla de entrada vuelve a cero para las pruebas siguientes.
+  await enterAs(page, "Lucía Ferrer");
+  await page.getByRole("button", { name: "Salir" }).click();
+  await enterAs(page, "Marcos Vidal");
+  await goTo(page, "Actividad");
+  await page.getByLabel("Tipo").selectOption("Avisos a dirección");
+  const entries = page.locator(".day-log li");
+  await expect(entries).toHaveCount(1);
+  await expect(entries).toContainText("Se avisó a dirección: muchas contraseñas incorrectas seguidas en la cuenta de Lucía Ferrer");
+  await expect(entries).toContainText("Clínica Jacaranda");
+  await checkPage(page);
+});

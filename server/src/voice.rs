@@ -26,6 +26,7 @@ use uuid::Uuid;
 
 use crate::{
     access::Permission,
+    alerts,
     audio::{self, Store},
     auth::CurrentUser,
     call_log::{CallRef, record},
@@ -1038,6 +1039,7 @@ async fn audio(
     if !allowed {
         return Err(AppError::Forbidden);
     }
+    alerts::heard(&mut *state.pool.acquire().await?, user.id).await;
     let folder = if voicemail {
         audio::VOICEMAILS
     } else {

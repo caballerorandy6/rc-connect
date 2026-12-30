@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::{
     access::{Permission, Scope},
+    alerts::Alert,
     appointments::Log,
     audit::{self, AccountChange, List},
     auth::CurrentUser,
@@ -48,6 +49,7 @@ pub enum ActivityKind {
     FaxFiled,
     CallTag,
     Appointment,
+    Alert,
 }
 
 /// Sin el contenido de los mensajes ni de las notas: solo que los hubo.
@@ -126,6 +128,10 @@ pub enum What {
     /// Agendó, movió o marcó una cita.
     Appointment {
         change: Log,
+    },
+    /// Se avisó a dirección de un acceso fuera de lo normal. La persona es de quien va el aviso.
+    Alert {
+        alert: Alert,
     },
 }
 
