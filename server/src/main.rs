@@ -3,7 +3,7 @@ use rc_connect::{
     MIGRATOR, alerts,
     carriers::{AdsCarrier, FaxCarrier, SmsCarrier},
     config::Config,
-    fax, mail, monitoring, people, reports, retention, routes, seed, texting, voice,
+    fax, mail, missed, monitoring, people, reports, retention, routes, seed, texting, voice,
 };
 use sqlx::postgres::PgPoolOptions;
 use tokio::{net::TcpListener, signal};
@@ -138,6 +138,7 @@ async fn serve(config: Config) -> Result<()> {
         .sms
         .map_or(SmsCarrier::Demo, |aws| SmsCarrier::Aws(aws.into()));
     tokio::spawn(texting::follow(pool.clone(), sms_carrier.clone()));
+    tokio::spawn(missed::follow(pool.clone(), sms_carrier.clone()));
 
     let listener = TcpListener::bind(config.bind_addr).await?;
     tracing::info!(address = %config.bind_addr, demo = config.demo_mode, "RC Connect listo");

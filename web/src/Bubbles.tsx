@@ -32,7 +32,7 @@ export function Bubbles({ list, mine, showStatus, locale }: BubblesProps) {
           <li key={message.id} className={mine(message) ? "mine" : undefined}>
             <p>{message.body}</p>
             <span>
-              {message.person ?? t.patient} · <time dateTime={message.at}>{time.format(new Date(message.at))}</time>
+              {message.automatic ? t.automaticText : (message.person ?? t.patient)} · <time dateTime={message.at}>{time.format(new Date(message.at))}</time>
             </span>
             {showStatus && (message.status === "failed" || message.status === "sending") && (
               <span className={message.status}>{t.textStatus[message.status]}</span>

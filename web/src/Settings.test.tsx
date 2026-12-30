@@ -16,6 +16,7 @@ const clinic = (changes: Partial<Schemas["Clinic"]> = {}): Schemas["Clinic"] => 
   menu: false,
   record: false,
   modules: ["texting"],
+  missed_call_text: true,
   can_set_modules: true,
   sms_number: "+12815550101",
   sms_registration: "approved",
@@ -87,6 +88,7 @@ test("guarda días, festivos y menú", async () => {
       forward_unanswered_to: null,
       forward_closed_to: null,
       oncall_number: null,
+      missed_call_text: true,
     },
   ]);
   await saveBlock("Llamadas", "Guardar llamadas");
@@ -145,6 +147,24 @@ test("dirección apaga los mensajes de una clínica", async () => {
   await saveBlock("Funciones", "Guardar funciones");
   await waitFor(() => expect(block("Funciones").getByRole("status").textContent).toContain("Funciones guardadas"));
   expect(saved()).toMatchObject([{ modules: [] }]);
+});
+
+test("el mensaje tras una llamada perdida viene encendido y también lo apaga supervisión", async () => {
+  const saved = await show([clinic({ can_set_modules: false })]);
+  const box = () => screen.getByRole("checkbox", { name: "Enviar un mensaje de texto tras una llamada perdida" }) as HTMLInputElement;
+  expect([box().checked, box().disabled]).toEqual([true, false]);
+  await userEvent.click(box());
+  await saveBlock("Funciones", "Guardar funciones");
+  await waitFor(() => expect(saved()).toMatchObject([{ missed_call_text: false, modules: ["texting"] }]));
+  expect(box().checked).toBe(false);
+  // Guardar otro bloque no lo vuelve a encender.
+  await saveBlock("Horario", "Guardar horario");
+  await waitFor(() => expect(saved().at(-1)).toMatchObject({ missed_call_text: false }));
+});
+
+test("sin mensajes de texto no se ofrece el automático", async () => {
+  await show([clinic({ modules: [] })]);
+  expect(screen.queryByRole("checkbox", { name: /tras una llamada perdida/ })).toBeNull();
 });
 
 test("supervisión ve lo que usa la clínica, pero no lo cambia", async () => {

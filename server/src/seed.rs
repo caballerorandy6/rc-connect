@@ -166,12 +166,16 @@ pub async fn reset(pool: &PgPool) -> Result<()> {
         .execute(&mut *tx)
         .await?;
         for (index, location) in (1_u128..).zip(locations) {
-            sqlx::query("INSERT INTO locations (id, organization_id, name) VALUES ($1, $2, $3)")
-                .bind(location_id(number, index))
-                .bind(organization_id(number))
-                .bind(location)
-                .execute(&mut *tx)
-                .await?;
+            // La demo tiene su propio reloj: lo del mensaje automático vale desde siempre.
+            sqlx::query(
+                "INSERT INTO locations (id, organization_id, name, missed_call_text_since)
+                 VALUES ($1, $2, $3, '2000-01-01')",
+            )
+            .bind(location_id(number, index))
+            .bind(organization_id(number))
+            .bind(location)
+            .execute(&mut *tx)
+            .await?;
             // De lunes a viernes de 8 a 18, y el sábado hasta las 13.
             sqlx::query(
                 "INSERT INTO opening_hours (location_id, weekday, opens, closes)

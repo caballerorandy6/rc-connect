@@ -242,7 +242,8 @@ async fn count(
                 (SELECT count(*) FROM outbound_calls o, w
                   WHERE o.location_id = $1 AND o.started_at >= w.a AND o.started_at < w.b) AS outbound,
                 (SELECT count(*) FROM messages m, w
-                  WHERE m.location_id = $1 AND m.at >= w.a AND m.at < w.b) AS texts,
+                  -- Los que salen solos no son conversación: no cuentan.
+                  WHERE m.location_id = $1 AND NOT m.automatic AND m.at >= w.a AND m.at < w.b) AS texts,
                 (SELECT count(*) FROM call_tags g JOIN mine ON mine.id = g.call_id
                   WHERE g.tag = 'appointment_requested') AS requested,
                 (SELECT count(*) FROM call_tags g JOIN mine ON mine.id = g.call_id

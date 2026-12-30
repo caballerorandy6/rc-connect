@@ -18,7 +18,7 @@ use crate::{
     calls::{Event, EventKind, Outcome, Summary, summarize},
     clock,
     error::{AppError, ErrorBody},
-    inbox,
+    inbox, missed,
     routes::AppState,
     simulator::Scenario,
     tasks::Refusal,
@@ -411,12 +411,20 @@ pub async fn simulate(
     if let Err(error) = tracking::report_pending(pool, state.ads).await {
         tracing::warn!(?error, "no se pudo avisar a Google Ads");
     }
+    text_missed(&state).await;
     Ok(Json(Simulated {
         id: call.id,
         contact,
         location,
         outcome,
     }))
+}
+
+/// En la demo el mensaje automático sale en el acto, sin esperar al repaso.
+async fn text_missed(state: &AppState) {
+    if let Err(error) = missed::send_due(&state.pool, &state.sms).await {
+        tracing::warn!(?error, "no se pudo mirar si hay llamadas perdidas nuevas");
+    }
 }
 
 /// Guarda todos los eventos de una llamada simulada; devuelve cómo y cuándo termina.
@@ -441,7 +449,7 @@ const MORNING: TimeDelta = TimeDelta::hours(3);
     (status = INTERNAL_SERVER_ERROR, body = ErrorBody),
 ))]
 pub async fn simulate_morning(
-    State(pool): State<PgPool>,
+    State(state): State<AppState>,
 ) -> Result<axum::http::StatusCode, AppError> {
     const MIX: [Scenario; 10] = [
         Scenario::Answered,
@@ -455,7 +463,7 @@ pub async fn simulate_morning(
         Scenario::PhoneSystem,
         Scenario::Answered,
     ];
-    let mut tx = pool.begin().await?;
+    let mut tx = state.pool.begin().await?;
     let start: DateTime<Utc> = sqlx::query_scalar("SELECT now FROM demo_clock FOR UPDATE")
         .fetch_one(&mut *tx)
         .await?;
@@ -485,5 +493,6 @@ pub async fn simulate_morning(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    text_missed(&state).await;
     Ok(axum::http::StatusCode::NO_CONTENT)
 }

@@ -220,6 +220,7 @@ const savedBody = (clinic: Clinic): Body => ({
   forward_unanswered_to: clinic.forward_unanswered_to ?? null,
   forward_closed_to: clinic.forward_closed_to ?? null,
   oncall_number: clinic.oncall_number ?? null,
+  missed_call_text: clinic.missed_call_text ?? null,
 });
 
 interface BlockProps extends ClinicFormProps {
@@ -625,10 +626,11 @@ function Features({ clinic, locale, save }: BlockProps) {
   const t = messages[locale];
   const state = useBlock(save);
   const [modules, setModules] = useState(clinic.modules);
+  const [textMissed, setTextMissed] = useState(clinic.missed_call_text ?? true);
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    void state.send({ modules });
+    void state.send({ modules, missed_call_text: textMissed });
   }
 
   return (
@@ -658,6 +660,18 @@ function Features({ clinic, locale, save }: BlockProps) {
           <p>
             {clinic.sms_number ? t.smsFrom(phoneText(clinic.sms_number)) : t.smsNoNumber} {t.smsRegistration[clinic.sms_registration]}
           </p>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={textMissed}
+              onChange={(event) => {
+                state.touch();
+                setTextMissed(event.target.checked);
+              }}
+            />
+            {t.textMissedCalls}
+          </label>
+          <p className="help">{t.textMissedCallsHelp}</p>
         </fieldset>
       )}
     </BlockFrame>

@@ -16,8 +16,10 @@ use axum::{
 use common::{login, post};
 use rc_connect::{
     awssms::{AwsSms, Keys},
+    call_log::{CallRef, record},
+    calls::{Event, EventKind},
     carriers::{FaxCarrier, SmsCarrier},
-    routes, seed, texting,
+    missed, routes, seed, texting,
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -81,6 +83,15 @@ async fn answer(
     (StatusCode::OK, reply.to_string())
 }
 
+fn keys() -> Keys {
+    Keys {
+        id: "AKIDPRUEBA".into(),
+        secret: "secreta".into(),
+        token: None,
+        until: None,
+    }
+}
+
 /// Lo necesario para probar: la aplicación, el AWS de mentira, la conexión, la conversación de Ana y el número de su clínica.
 struct Scene {
     app: Router,
@@ -107,17 +118,11 @@ impl Scene {
             .route("/", routing::post(answer))
             .with_state(provider.clone());
         tokio::spawn(async move { axum::serve(listener, fake).await.unwrap() });
-        let keys = Keys {
-            id: "AKIDPRUEBA".into(),
-            secret: "secreta".into(),
-            token: None,
-            until: None,
-        };
         let aws = AwsSms::new(
             "us-east-2".into(),
             "https://cola.example/1/sms".into(),
             Some("avisos".into()),
-            Some(keys),
+            Some(keys()),
         );
         let aws = Arc::new(aws.at(&url));
         let carrier = if with_provider {
@@ -282,4 +287,97 @@ async fn si_aws_rechaza_un_mensaje_queda_como_fallido(pool: PgPool) {
     let scene = Scene::new(&pool, true, false).await;
     scene.write("Rechazado").await;
     assert_eq!(scene.last().await["status"], "failed");
+}
+
+/// Ana llama con la clínica cerrada, y pasa el repaso que le escribe.
+async fn miss_a_call(pool: &PgPool, aws: &Arc<AwsSms>) -> usize {
+    let (contact_id, location_id, organization_id) =
+        sqlx::query_as("SELECT id, location_id, organization_id FROM contacts WHERE phone = $1")
+            .bind(PATIENT)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    let call = CallRef {
+        id: uuid::Uuid::from_u128(7),
+        organization_id,
+        location_id,
+        contact_id: Some(contact_id),
+    };
+    let mut tx = pool.begin().await.unwrap();
+    for (sequence, kind) in (0..).zip([EventKind::Started, EventKind::Closed, EventKind::Ended]) {
+        let event = Event {
+            key: format!("paso-{sequence}"),
+            sequence,
+            at: chrono::Utc::now(),
+            kind,
+        };
+        record(&mut tx, &call, &event).await.unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO voice_calls (call_id, voice_id, dialed, shift, caller) VALUES ($1, '7', '8001', '0', $2)",
+    )
+    .bind(call.id)
+    .bind(PATIENT)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    missed::send_due(pool, &SmsCarrier::Aws(aws.clone()))
+        .await
+        .unwrap()
+}
+
+#[sqlx::test]
+async fn el_automatico_sale_por_el_proveedor_y_se_entera_de_si_llego(pool: PgPool) {
+    let scene = Scene::new(&pool, true, false).await;
+    assert_eq!(miss_a_call(&pool, &scene.aws).await, 1);
+    let message = scene.last().await;
+    assert_eq!(
+        (&message["automatic"], &message["status"]),
+        (&json!(true), &json!("sending"))
+    );
+    {
+        let provider = scene.provider.lock().unwrap();
+        assert_eq!(provider.asked.len(), 1);
+        let sent = &provider.asked[0].1;
+        assert_eq!(sent["DestinationPhoneNumber"], PATIENT);
+        assert_eq!(sent["OriginationIdentity"], scene.clinic);
+        assert_eq!(sent["MessageBody"], message["body"]);
+    }
+    scene.queue(&[notice("DELIVERED", true)]);
+    texting::sync(&pool, &scene.aws).await.unwrap();
+    assert_eq!(scene.last().await["status"], "delivered");
+}
+
+#[sqlx::test]
+async fn si_el_proveedor_falla_la_llamada_sigue_por_devolver(pool: PgPool) {
+    let scene = Scene::new(&pool, true, false).await;
+    let broken = Arc::new(
+        AwsSms::new(
+            "us-east-2".into(),
+            "https://cola.example/1/sms".into(),
+            None,
+            Some(keys()),
+        )
+        .at("http://127.0.0.1:1/"),
+    );
+    miss_a_call(&pool, &broken).await;
+    assert_eq!(scene.last().await["status"], "failed");
+    let open: i64 = sqlx::query_scalar("SELECT count(*) FROM tasks WHERE status = 'open'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(open, 1);
+}
+
+#[sqlx::test]
+async fn el_automatico_de_la_demo_no_llega_nunca_a_aws(pool: PgPool) {
+    let scene = Scene::new(&pool, true, true).await;
+    sqlx::query("DELETE FROM demo_clock")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(miss_a_call(&pool, &scene.aws).await, 1);
+    assert_eq!(scene.last().await["status"], "delivered");
+    assert!(scene.provider.lock().unwrap().asked.is_empty());
 }

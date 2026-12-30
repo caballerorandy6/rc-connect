@@ -72,6 +72,10 @@ pub struct PhoneSettings {
     /// El teléfono de guardia: con la clínica cerrada, suena ahí antes que nada. Vacío: no hay.
     #[serde(default)]
     oncall_number: Option<String>,
+    /// A quien llama y nadie atiende le sale un mensaje de texto. Sin decirlo, se queda como está:
+    /// una página antigua no lo enciende ni lo apaga sin querer.
+    #[serde(default)]
+    missed_call_text: Option<bool>,
 }
 
 impl PhoneSettings {
@@ -106,6 +110,7 @@ impl PhoneSettings {
             forward_unanswered_to: None,
             forward_closed_to: None,
             oncall_number: None,
+            missed_call_text: Some(true),
         }
     }
 
@@ -167,6 +172,13 @@ impl PhoneSettings {
         if self.oncall_number != next.oncall_number {
             changed.push(Changed::OnCall);
         }
+        if self.missed_call_text != next.missed_call_text {
+            changed.push(if next.missed_call_text == Some(true) {
+                Changed::MissedCallTextOn
+            } else {
+                Changed::MissedCallTextOff
+            });
+        }
         changed
     }
 }
@@ -203,6 +215,9 @@ pub enum Changed {
     Forwarding,
     /// El teléfono de guardia.
     OnCall,
+    /// El mensaje automático tras una llamada perdida.
+    MissedCallTextOn,
+    MissedCallTextOff,
 }
 
 #[derive(Serialize, ToSchema, sqlx::FromRow)]
@@ -222,12 +237,17 @@ async fn forwards(
         .await
 }
 
-/// Si el aviso de un fax lleva el documento, y el teléfono de guardia.
-async fn extras(connection: &mut PgConnection, id: Uuid) -> sqlx::Result<(bool, Option<String>)> {
-    sqlx::query_as("SELECT fax_attach, oncall_number FROM locations WHERE id = $1")
-        .bind(id)
-        .fetch_one(connection)
-        .await
+/// Si el aviso de un fax lleva el documento, el teléfono de guardia y si sale el mensaje automático.
+async fn extras(
+    connection: &mut PgConnection,
+    id: Uuid,
+) -> sqlx::Result<(bool, Option<String>, Option<bool>)> {
+    sqlx::query_as(
+        "SELECT fax_attach, oncall_number, missed_call_text FROM locations WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(connection)
+    .await
 }
 
 /// Las otras clínicas de la misma empresa que tienen número en la centralita.
@@ -342,7 +362,11 @@ pub async fn clinics(
         );
         (settings.forward_unanswered_to, settings.forward_closed_to) =
             forwards(&mut connection, id).await?;
-        (settings.fax_attach, settings.oncall_number) = extras(&mut connection, id).await?;
+        (
+            settings.fax_attach,
+            settings.oncall_number,
+            settings.missed_call_text,
+        ) = extras(&mut connection, id).await?;
         clinics.push(Clinic {
             id,
             location,
@@ -393,7 +417,7 @@ pub(crate) async fn note(
         report_email,
     );
     (now.forward_unanswered_to, now.forward_closed_to) = forwards(&mut *tx, id).await?;
-    (now.fax_attach, now.oncall_number) = extras(&mut *tx, id).await?;
+    (now.fax_attach, now.oncall_number, now.missed_call_text) = extras(&mut *tx, id).await?;
     sqlx::query(
         "INSERT INTO settings_changes (organization_id, location_id, user_id, at, before, after, changed)
          VALUES ($1, $2, $3, $4, $5, $5, $6)",
@@ -566,7 +590,12 @@ pub async fn set_clinic(
         report_email,
     );
     (before.forward_unanswered_to, before.forward_closed_to) = forwards(&mut tx, id).await?;
-    (before.fax_attach, before.oncall_number) = extras(&mut tx, id).await?;
+    (
+        before.fax_attach,
+        before.oncall_number,
+        before.missed_call_text,
+    ) = extras(&mut tx, id).await?;
+    settings.missed_call_text = settings.missed_call_text.or(before.missed_call_text);
     let next_forwards = (settings.forward_unanswered_to, settings.forward_closed_to);
     let forwards_change = (before.forward_unanswered_to, before.forward_closed_to) != next_forwards
         || before.oncall_number != settings.oncall_number;
@@ -620,7 +649,10 @@ pub async fn set_clinic(
     .await?;
     sqlx::query(
         "UPDATE locations SET forward_unanswered_to = $2, forward_closed_to = $3, fax_attach = $4,
-                oncall_number = $5
+                oncall_number = $5, missed_call_text = $6,
+                -- Al encenderlo no se escribe a quien llamó mientras estaba apagado.
+                missed_call_text_since = CASE WHEN $6 AND NOT missed_call_text THEN now()
+                                              ELSE missed_call_text_since END
          WHERE id = $1",
     )
     .bind(id)
@@ -628,6 +660,7 @@ pub async fn set_clinic(
     .bind(settings.forward_closed_to)
     .bind(settings.fax_attach)
     .bind(&settings.oncall_number)
+    .bind(settings.missed_call_text)
     .execute(&mut *tx)
     .await?;
     modules::save(&mut tx, id, &settings.modules).await?;

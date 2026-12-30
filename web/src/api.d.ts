@@ -1279,7 +1279,7 @@ export interface components {
             id: string;
             /** @description Vacío: es de toda la empresa. */
             location?: string | null;
-            /** @description Quién lo hizo. Vacío si fue el paciente. */
+            /** @description Quién lo hizo. Vacío si fue el paciente o la propia aplicación. */
             person?: string | null;
         };
         AdvanceClock: {
@@ -1469,7 +1469,7 @@ export interface components {
             spend_cents?: number | null;
         };
         /** @enum {string} */
-        Changed: "created" | "numbers" | "record_on" | "record_off" | "menu_on" | "menu_off" | "hours" | "closed_days" | "texting_on" | "texting_off" | "fax_on" | "fax_off" | "appointments_on" | "appointments_off" | "fax_email" | "fax_attach_on" | "fax_attach_off" | "voicemail_email" | "report_email" | "forwarding" | "on_call";
+        Changed: "created" | "numbers" | "record_on" | "record_off" | "menu_on" | "menu_off" | "hours" | "closed_days" | "texting_on" | "texting_off" | "fax_on" | "fax_off" | "appointments_on" | "appointments_off" | "fax_email" | "fax_attach_on" | "fax_attach_off" | "voicemail_email" | "report_email" | "forwarding" | "on_call" | "missed_call_text_on" | "missed_call_text_off";
         /** @description Una opción de un filtro. */
         Choice: {
             /** Format: uuid */
@@ -1565,6 +1565,8 @@ export interface components {
             contact_id: string;
             /** Format: date-time */
             last_at: string;
+            /** @description El último salió solo, tras una llamada perdida. */
+            last_automatic: boolean;
             /** @description El último lo escribió el paciente. */
             last_incoming: boolean;
             last_text: string;
@@ -2119,6 +2121,11 @@ export interface components {
             forward_unanswered_to?: string | null;
             /** @description Ofrece «citas» y «facturación» antes de sonar. */
             menu: boolean;
+            /**
+             * @description A quien llama y nadie atiende le sale un mensaje de texto. Sin decirlo, se queda como está:
+             *     una página antigua no lo enciende ni lo apaga sin querer.
+             */
+            missed_call_text?: boolean | null;
             /** @description Las partes de la aplicación que usa esta clínica. Solo dirección las cambia. */
             modules: components["schemas"]["Module"][];
             /** @description El teléfono de guardia: con la clínica cerrada, suena ahí antes que nada. Vacío: no hay. */
@@ -2367,10 +2374,12 @@ export interface components {
         TextMessage: {
             /** Format: date-time */
             at: string;
+            /** @description Salió solo, tras una llamada perdida. */
+            automatic: boolean;
             body: string;
             /** Format: int64 */
             id: number;
-            /** @description Quién lo escribió en la clínica. Vacío: el paciente. */
+            /** @description Quién lo escribió en la clínica. Vacío: el paciente, o nadie si es automático. */
             person?: string | null;
             status: components["schemas"]["TextStatus"];
         };
@@ -2502,6 +2511,7 @@ export interface components {
             outcome: components["schemas"]["Outcome"];
             reason: string;
         } | {
+            automatic?: boolean;
             /** @enum {string} */
             kind: "message";
         } | {

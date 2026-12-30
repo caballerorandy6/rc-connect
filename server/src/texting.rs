@@ -2,6 +2,7 @@
 //! operadoras han aprobado su registro. La demo los guarda pero no los envía: solo aparecen en
 //! el teléfono inventado del paciente.
 
+use anyhow::Context;
 use axum::{
     Json,
     extract::{Path, State},
@@ -25,7 +26,7 @@ use crate::{
     routes::AppState,
 };
 
-const MAX_TEXT: usize = 480;
+pub const MAX_TEXT: usize = 480;
 /// El teléfono desde el que llama y escribe el paciente de la demo.
 const DEMO_PHONE: &str = "+17135550100";
 
@@ -57,6 +58,8 @@ pub struct Conversation {
     last_at: DateTime<Utc>,
     /// El último lo escribió el paciente.
     last_incoming: bool,
+    /// El último salió solo, tras una llamada perdida.
+    last_automatic: bool,
     unread: i64,
 }
 
@@ -72,9 +75,10 @@ pub async fn conversations(
     let scope = user.scope(Permission::SeeContacts)?;
     let list = sqlx::query_as(
         "SELECT c.id AS contact_id, c.name AS contact, c.phone, l.name AS location,
-                m.body AS last_text, m.at AS last_at, m.sent_by IS NULL AS last_incoming,
+                m.body AS last_text, m.at AS last_at, m.status = 'received' AS last_incoming,
+                m.automatic AS last_automatic,
                 (SELECT count(*) FROM messages u
-                 WHERE u.contact_id = c.id AND u.sent_by IS NULL AND NOT u.is_read) AS unread
+                 WHERE u.contact_id = c.id AND u.sent_by IS NULL AND NOT u.automatic AND NOT u.is_read) AS unread
          FROM contacts c
          JOIN locations l ON l.id = c.location_id
          CROSS JOIN LATERAL (
@@ -100,7 +104,7 @@ pub async fn unread(connection: &mut PgConnection, user: &CurrentUser) -> Result
     let scope = user.scope(Permission::SeeContacts)?;
     Ok(sqlx::query_scalar(
         "SELECT count(*) FROM messages m
-         WHERE m.sent_by IS NULL AND NOT m.is_read
+         WHERE m.sent_by IS NULL AND NOT m.automatic AND NOT m.is_read
            AND EXISTS (
              SELECT 1 FROM location_modules x
              WHERE x.location_id = m.location_id AND x.module = 'texting')
@@ -157,10 +161,13 @@ struct Recipient {
 impl Recipient {
     /// Sin número o sin la aprobación de las operadoras, la clínica recibe pero no envía.
     fn sender(&self) -> Option<&str> {
-        self.sms_number
-            .as_deref()
-            .filter(|_| self.sms_registration == SmsRegistration::Approved)
+        sender(self.sms_number.as_deref(), self.sms_registration)
     }
+}
+
+/// El número desde el que puede escribir una clínica, si puede.
+pub fn sender(number: Option<&str>, registration: SmsRegistration) -> Option<&str> {
+    number.filter(|_| registration == SmsRegistration::Approved)
 }
 
 /// Un contacto de una clínica que usa los mensajes. Sin ellos, es como si no existiera.
@@ -205,8 +212,10 @@ pub struct TextMessage {
     id: i64,
     body: String,
     at: DateTime<Utc>,
-    /// Quién lo escribió en la clínica. Vacío: el paciente.
+    /// Quién lo escribió en la clínica. Vacío: el paciente, o nadie si es automático.
     person: Option<String>,
+    /// Salió solo, tras una llamada perdida.
+    automatic: bool,
     status: TextStatus,
 }
 
@@ -223,7 +232,7 @@ pub struct Thread {
 async fn load(connection: &mut PgConnection, contact_id: Uuid) -> sqlx::Result<Vec<TextMessage>> {
     sqlx::query_as(
         "SELECT * FROM (
-             SELECT m.id, m.body, m.at, u.name AS person, m.status
+             SELECT m.id, m.body, m.at, u.name AS person, m.automatic, m.status
              FROM messages m LEFT JOIN users u ON u.id = m.sent_by
              WHERE m.contact_id = $1 ORDER BY m.id DESC LIMIT 200) last
          ORDER BY id",
@@ -248,7 +257,8 @@ pub async fn open_thread(
     let to = recipient(&mut tx, &user, id).await?;
     let messages = load(&mut tx, id).await?;
     sqlx::query(
-        "UPDATE messages SET is_read = true WHERE contact_id = $1 AND sent_by IS NULL AND NOT is_read",
+        "UPDATE messages SET is_read = true
+         WHERE contact_id = $1 AND sent_by IS NULL AND NOT automatic AND NOT is_read",
     )
     .bind(id)
     .execute(&mut *tx)
@@ -302,14 +312,56 @@ pub async fn write(
             "esta clínica todavía no puede enviar mensajes: falta su registro ante las operadoras",
         ));
     };
-    let message_id = insert(&mut tx, &to, id, Some(user.id), text, None).await?;
+    let message_id = insert(&mut tx, &to, id, Author::Person(user.id), text, None).await?;
     // Queda guardado antes de salir: si el proveedor falla, el intento no se pierde.
     tx.commit().await?;
+    let outgoing = Outgoing {
+        message_id,
+        from: from.to_owned(),
+        to: to.phone.clone(),
+        text: text.to_owned(),
+        is_demo: to.is_demo,
+    };
+    deliver(&state.pool, &state.sms, &outgoing).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Un mensaje ya guardado que falta entregar al proveedor.
+pub struct Outgoing {
+    message_id: i64,
+    from: String,
+    to: String,
+    text: String,
+    is_demo: bool,
+}
+
+/// Guarda el mensaje que sale solo. Lo envía después `deliver`, con todo ya confirmado.
+pub async fn automatic(
+    tx: &mut PgConnection,
+    contact_id: Uuid,
+    phone: &str,
+    text: &str,
+) -> anyhow::Result<Outgoing> {
+    let to = texter(tx, contact_id).await?;
+    let from = to.sender().context("la clínica no puede enviar mensajes")?;
+    let message_id = insert(tx, &to, contact_id, Author::Nobody, text, None).await?;
+    Ok(Outgoing {
+        message_id,
+        from: from.to_owned(),
+        to: phone.to_owned(),
+        text: text.to_owned(),
+        is_demo: to.is_demo,
+    })
+}
+
+/// Entrega un mensaje al proveedor y anota qué fue de él.
+pub async fn deliver(pool: &PgPool, carrier: &SmsCarrier, message: &Outgoing) -> sqlx::Result<()> {
+    let (from, to, text) = (&message.from, &message.to, &message.text);
     // Lo de la demo no sale nunca, y lo de una clínica de verdad no se da por enviado sin proveedor.
-    let outcome = match (&state.sms, to.is_demo) {
-        (_, true) => SmsCarrier::Demo.send(from, &to.phone, text).await,
+    let outcome = match (carrier, message.is_demo) {
+        (_, true) => SmsCarrier::Demo.send(from, to, text).await,
         (SmsCarrier::Demo, false) => Err(anyhow::anyhow!("no hay proveedor de mensajes")),
-        (carrier, false) => carrier.send(from, &to.phone, text).await,
+        (carrier, false) => carrier.send(from, to, text).await,
     };
     let (status, carrier_ref) = match outcome {
         Ok(SmsOutcome::Done(Delivery::Sent)) => (TextStatus::Delivered, None),
@@ -322,39 +374,53 @@ pub async fn write(
         }
     };
     sqlx::query("UPDATE messages SET status = $2, carrier_ref = $3 WHERE id = $1")
-        .bind(message_id)
+        .bind(message.message_id)
         .bind(status)
         .bind(carrier_ref)
-        .execute(&state.pool)
+        .execute(pool)
         .await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
+}
+
+/// Quién escribe un mensaje.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Author {
+    Patient,
+    Person(Uuid),
+    /// Sale solo.
+    Nobody,
 }
 
 async fn insert(
     tx: &mut PgConnection,
     to: &Recipient,
     contact_id: Uuid,
-    sent_by: Option<Uuid>,
+    author: Author,
     text: &str,
     carrier_ref: Option<&str>,
 ) -> sqlx::Result<i64> {
     let now = clock::now(tx).await?;
     sqlx::query_scalar(
-        "INSERT INTO messages (organization_id, location_id, contact_id, sent_by, body, at, shift, status, carrier_ref)
-         VALUES ($1, $2, $3, $4, $5, $6, $6 - now(), $7, $8) RETURNING id",
+        "INSERT INTO messages (organization_id, location_id, contact_id, sent_by, body, at, shift, status, carrier_ref,
+                               automatic)
+         VALUES ($1, $2, $3, $4, $5, $6, $6 - now(), $7, $8, $9) RETURNING id",
     )
     .bind(to.organization_id)
     .bind(to.location_id)
     .bind(contact_id)
-    .bind(sent_by)
+    .bind(match author {
+        Author::Person(id) => Some(id),
+        Author::Patient | Author::Nobody => None,
+    })
     .bind(text)
     .bind(now)
-    .bind(if sent_by.is_some() {
-        TextStatus::Sending
-    } else {
+    .bind(if author == Author::Patient {
         TextStatus::Received
+    } else {
+        TextStatus::Sending
     })
     .bind(carrier_ref)
+    .bind(author == Author::Nobody)
     .fetch_one(tx)
     .await
 }
@@ -409,6 +475,24 @@ pub async fn demo_reply(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Alguien de quien solo se sabe el teléfono: hace de nombre hasta que recepción sepa quién es.
+pub async fn add_contact(
+    tx: &mut PgConnection,
+    organization_id: Uuid,
+    location_id: Uuid,
+    phone: &str,
+) -> sqlx::Result<Uuid> {
+    sqlx::query_scalar(
+        "INSERT INTO contacts (id, organization_id, location_id, name, phone)
+         VALUES (gen_random_uuid(), $1, $2, $3, $3) RETURNING id",
+    )
+    .bind(organization_id)
+    .bind(location_id)
+    .bind(phone)
+    .fetch_one(tx)
+    .await
+}
+
 /// Lo que llega por la línea a un número de la aplicación. Devuelve falso si ese número no es de
 /// ninguna clínica que use los mensajes. Quien escribe sin estar en los contactos queda apuntado
 /// con su teléfono por nombre: recepción sabrá quién es al leerlo.
@@ -440,20 +524,10 @@ pub async fn receive(
     .await?;
     let contact_id = match known {
         Some(id) => id,
-        None => {
-            sqlx::query_scalar(
-                "INSERT INTO contacts (id, organization_id, location_id, name, phone)
-                 VALUES (gen_random_uuid(), $1, $2, $3, $3) RETURNING id",
-            )
-            .bind(organization_id)
-            .bind(location_id)
-            .bind(from)
-            .fetch_one(&mut *tx)
-            .await?
-        }
+        None => add_contact(tx, organization_id, location_id, from).await?,
     };
     let from = texter(tx, contact_id).await?;
-    insert(tx, &from, contact_id, None, text, carrier_ref).await?;
+    insert(tx, &from, contact_id, Author::Patient, text, carrier_ref).await?;
     if let Some(wish) = wish(text) {
         sqlx::query("UPDATE contacts SET no_texts = $2 WHERE id = $1")
             .bind(contact_id)
@@ -525,7 +599,7 @@ pub async fn sync(pool: &PgPool, aws: &std::sync::Arc<AwsSms>) -> anyhow::Result
                     // Un «entregado» que llega después de un fallo provisional manda; al revés, no.
                     sqlx::query(
                         "UPDATE messages SET status = $2
-                         WHERE carrier_ref = $1 AND sent_by IS NOT NULL AND status <> 'delivered'",
+                         WHERE carrier_ref = $1 AND status NOT IN ('received', 'delivered')",
                     )
                     .bind(message)
                     .bind(status)

@@ -41,6 +41,7 @@ export function tellActivity(entry: Schemas["ActivityEntry"], locale: Locale): s
     case "correction":
       return t.did.corrected(who, t.outcomes[entry.outcome], entry.reason);
     case "message":
+      if (entry.automatic) return t.did.automaticText;
       return entry.person ? t.did.wrote(who) : t.did.replied;
     case "listen":
       return t.did[entry.allowed ? "heard" : "refused"](who, entry.voicemail ? t.did.voicemail : t.did.recording);

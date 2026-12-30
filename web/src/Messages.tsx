@@ -78,7 +78,7 @@ export function Messages({ locale, to, onOpen, onRead }: MessagesProps) {
                 </div>
                 {row.last_text && (
                   <p className="wait last-text">
-                    <span>{row.last_incoming ? row.last_text : t.clinicWrote(row.last_text)}</span>
+                    <span>{row.last_incoming ? row.last_text : row.last_automatic ? t.automaticWrote(row.last_text) : t.clinicWrote(row.last_text)}</span>
                   </p>
                 )}
                 <div className="owner">
@@ -149,7 +149,7 @@ function Thread({ to, locale, onChange }: { to: Recipient; locale: Locale; onCha
           {phoneText(to.phone)}
         </a>
       </div>
-      {thread && <Bubbles list={thread.messages} mine={(message) => message.person != null} showStatus locale={locale} />}
+      {thread && <Bubbles list={thread.messages} mine={(message) => message.automatic || message.person != null} showStatus locale={locale} />}
       {thread && !thread.can_send ? (
         <p className="message">{t.smsNotReady}</p>
       ) : thread?.no_texts ? (

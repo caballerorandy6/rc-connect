@@ -79,8 +79,11 @@ pub enum What {
         outcome: Outcome,
         reason: String,
     },
-    /// Sin persona: lo escribió el paciente.
-    Message,
+    /// Sin persona: lo escribió el paciente, o salió solo tras una llamada perdida.
+    Message {
+        #[serde(default)]
+        automatic: bool,
+    },
     Listen {
         voicemail: bool,
         allowed: bool,
@@ -152,7 +155,7 @@ pub enum What {
 pub struct ActivityEntry {
     id: String,
     at: DateTime<Utc>,
-    /// Quién lo hizo. Vacío si fue el paciente.
+    /// Quién lo hizo. Vacío si fue el paciente o la propia aplicación.
     person: Option<String>,
     contact: Option<String>,
     /// Vacío: es de toda la empresa.

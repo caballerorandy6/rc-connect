@@ -8,6 +8,8 @@ test.beforeEach(async ({ request }) => {
 test("la ficha de un contacto reúne sus llamadas y mensajes", async ({ page }) => {
   await enterAs(page, "Lucía Ferrer");
   expect((await page.request.post("/api/demo/calls", { data: { scenario: "no_answer" } })).ok()).toBe(true);
+  // Un minuto después, para que el mensaje de Lucía no coincida con el que salió solo.
+  expect((await page.request.post("/api/demo/clock/advance", { data: { seconds: 60 } })).ok()).toBe(true);
   await goTo(page, "Contactos");
 
   await openContact(page, "Ana Ejemplo");
@@ -22,10 +24,11 @@ test("la ficha de un contacto reúne sus llamadas y mensajes", async ({ page }) 
   await open.click();
   await expect(open).toHaveAttribute("aria-expanded", "true");
   const lines = page.getByRole("list", { name: "Historial de Ana Ejemplo" }).getByRole("listitem");
-  // El mensaje, la llamada y los cuatro pasos de sus citas de ejemplo.
-  await expect(lines).toHaveCount(6);
+  // El mensaje, el que salió solo, la llamada y los cuatro pasos de sus citas de ejemplo.
+  await expect(lines).toHaveCount(7);
   await expect(lines.first()).toContainText("Lucía Ferrer escribió un mensaje");
-  await expect(lines.nth(1)).toContainText("Llamó");
+  await expect(lines.nth(1)).toContainText("Mensaje automático por una llamada perdida");
+  await expect(lines.nth(2)).toContainText("Llamó");
   await checkPage(page);
 
   // Otra persona de la misma clínica: se abre la suya y se cierra la de Ana.

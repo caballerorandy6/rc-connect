@@ -18,6 +18,7 @@ pub mod finance;
 pub mod hours;
 pub mod inbox;
 pub mod mail;
+pub mod missed;
 pub mod modules;
 pub mod money;
 pub mod monitoring;

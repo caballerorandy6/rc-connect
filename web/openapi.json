@@ -3726,7 +3726,7 @@
                   "string",
                   "null"
                 ],
-                "description": "Quién lo hizo. Vacío si fue el paciente."
+                "description": "Quién lo hizo. Vacío si fue el paciente o la propia aplicación."
               }
             }
           }
@@ -4243,7 +4243,9 @@
           "voicemail_email",
           "report_email",
           "forwarding",
-          "on_call"
+          "on_call",
+          "missed_call_text_on",
+          "missed_call_text_off"
         ]
       },
       "Choice": {
@@ -4524,6 +4526,7 @@
           "last_text",
           "last_at",
           "last_incoming",
+          "last_automatic",
           "unread"
         ],
         "properties": {
@@ -4537,6 +4540,10 @@
           "last_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "last_automatic": {
+            "type": "boolean",
+            "description": "El último salió solo, tras una llamada perdida."
           },
           "last_incoming": {
             "type": "boolean",
@@ -6309,6 +6316,13 @@
             "type": "boolean",
             "description": "Ofrece «citas» y «facturación» antes de sonar."
           },
+          "missed_call_text": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "A quien llama y nadie atiende le sale un mensaje de texto. Sin decirlo, se queda como está:\nuna página antigua no lo enciende ni lo apaga sin querer."
+          },
           "modules": {
             "type": "array",
             "items": {
@@ -7135,12 +7149,17 @@
           "id",
           "body",
           "at",
+          "automatic",
           "status"
         ],
         "properties": {
           "at": {
             "type": "string",
             "format": "date-time"
+          },
+          "automatic": {
+            "type": "boolean",
+            "description": "Salió solo, tras una llamada perdida."
           },
           "body": {
             "type": "string"
@@ -7154,7 +7173,7 @@
               "string",
               "null"
             ],
-            "description": "Quién lo escribió en la clínica. Vacío: el paciente."
+            "description": "Quién lo escribió en la clínica. Vacío: el paciente, o nadie si es automático."
           },
           "status": {
             "$ref": "#/components/schemas/TextStatus"
@@ -7506,11 +7525,14 @@
           },
           {
             "type": "object",
-            "description": "Sin persona: lo escribió el paciente.",
+            "description": "Sin persona: lo escribió el paciente, o salió solo tras una llamada perdida.",
             "required": [
               "kind"
             ],
             "properties": {
+              "automatic": {
+                "type": "boolean"
+              },
               "kind": {
                 "type": "string",
                 "enum": [

@@ -39,7 +39,7 @@ export function Texts({ locale }: { locale: Locale }) {
   return (
     <section aria-labelledby="texts">
       <h2 id="texts">{t.messages}</h2>
-      <Bubbles list={list} mine={(message) => message.person == null} locale={locale} />
+      <Bubbles list={list} mine={(message) => !message.automatic && message.person == null} locale={locale} />
       <Form t={t} onSubmit={(event) => void send(event)}>
         <Field label={t.writeToClinic}>
           <textarea required rows={2} maxLength={MAX_TEXT} value={text} onChange={(event) => setText(event.target.value)} />

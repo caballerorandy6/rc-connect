@@ -51,7 +51,8 @@ async fn junta_lo_que_pasa_con_un_paciente_con_lo_ultimo_arriba(pool: PgPool) {
     let mut seen = kinds(&ana);
     assert_eq!(seen.pop(), Some("call"));
     seen.sort_unstable();
-    assert_eq!(seen, ["correction", "task", "task"]);
+    // El mensaje es el que sale solo por la llamada perdida.
+    assert_eq!(seen, ["correction", "message", "task", "task"]);
     let first = ana.last().unwrap();
     assert_eq!(
         (&first["call_id"], &first["person"], &first["contact"]),
@@ -66,7 +67,7 @@ async fn junta_lo_que_pasa_con_un_paciente_con_lo_ultimo_arriba(pool: PgPool) {
     // Las notas no salen de la ficha.
     assert!(!json!(ana).to_string().contains("Nota privada"));
     assert_eq!(activity(&app, &marcos, "?contact=nadie").await.len(), 0);
-    assert_eq!(activity(&app, &marcos, "?contact=%20").await.len(), 4);
+    assert_eq!(activity(&app, &marcos, "?contact=%20").await.len(), 5);
     assert_eq!(
         kinds(&activity(&app, &marcos, "?kind=correction").await),
         ["correction"]
@@ -396,10 +397,11 @@ async fn la_ficha_reune_llamadas_mensajes_y_gestiones_del_paciente(pool: PgPool)
     let mut seen = kinds(events);
     assert_eq!(seen.pop(), Some("call"));
     seen.sort_unstable();
-    // Ni quién abrió la ficha ni el texto de mensajes y notas.
-    assert_eq!(seen, ["message", "task", "task"]);
+    // El de Lucía y el que salió solo. Ni quién abrió la ficha ni el texto de mensajes y notas.
+    assert_eq!(seen, ["message", "message", "task", "task"]);
     let all = serde_json::to_string(events).unwrap();
     assert!(!all.contains("Nota privada") && !all.contains("mañana"));
+    assert!(!all.contains("Recibimos"));
     assert!(events.iter().all(|event| event["contact"] == "Ana Ejemplo"));
 
     // Solo quien atiende su clínica, y queda anotado que la miró.

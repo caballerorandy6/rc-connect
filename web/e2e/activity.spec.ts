@@ -25,7 +25,9 @@ test("dirección ve qué pasó, quién lo hizo y el recorrido de cada llamada", 
   // La bandeja enseña la primera ficha al entrar: cuenta como vista.
   await expect(page.getByText("Lucía Ferrer vio la ficha")).toBeVisible();
   await expect(page.getByText("Marcos Vidal vio la ficha")).toBeVisible();
-  await expect(entries).toHaveCount(5);
+  // Una es el mensaje que salió solo por la llamada perdida.
+  await expect(entries).toHaveCount(6);
+  await expect(page.getByText("Mensaje automático por una llamada perdida")).toBeVisible();
   await expect(page.getByText("Marcos Vidal encendió la grabación")).toBeVisible();
   await expect(page.getByText("Lucía Ferrer tomó la llamada")).toBeVisible();
   // La llamada fue lo primero: está abajo.

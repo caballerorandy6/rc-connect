@@ -11,22 +11,23 @@ const conversation: Schemas["Conversation"] = {
   last_text: "Sí, a las cinco",
   last_at: "2026-12-16T15:00:00Z",
   last_incoming: true,
+  last_automatic: false,
   unread: 1,
 };
 const thread: Schemas["Thread"] = {
   no_texts: false,
   can_send: true,
   messages: [
-    { id: 1, body: "¿Le llamamos hoy?", at: "2026-12-16T14:59:00Z", person: "Lucía Ferrer", status: "delivered" },
-    { id: 2, body: "Sí, a las cinco", at: "2026-12-16T15:00:00Z", person: null, status: "received" },
+    { id: 1, body: "¿Le llamamos hoy?", at: "2026-12-16T14:59:00Z", person: "Lucía Ferrer", automatic: false, status: "delivered" },
+    { id: 2, body: "Sí, a las cinco", at: "2026-12-16T15:00:00Z", person: null, automatic: false, status: "received" },
   ],
 };
 
-const show = (routes: Parameters<typeof fakeServer>[0], to: typeof ana | null = null) => {
+const show = (routes: Parameters<typeof fakeServer>[0], to: typeof ana | null = null, locale: "es" | "en" = "es") => {
   const sent = fakeServer(routes);
   const onOpen = vi.fn();
   const onRead = vi.fn(async () => {});
-  render(<Messages locale="es" to={to} onOpen={onOpen} onRead={onRead} />);
+  render(<Messages locale={locale} to={to} onOpen={onOpen} onRead={onRead} />);
   return { sent, onOpen, onRead };
 };
 
@@ -113,7 +114,7 @@ test("si las operadoras no han aprobado la clínica, enseña lo recibido y no de
 });
 
 test("lo que no se entregó lo dice junto al mensaje", async () => {
-  const failed = { id: 3, body: "¿Sigue en pie?", at: "2026-12-16T15:05:00Z", person: "Lucía Ferrer", status: "failed" as const };
+  const failed = { id: 3, body: "¿Sigue en pie?", at: "2026-12-16T15:05:00Z", person: "Lucía Ferrer", automatic: false, status: "failed" as const };
   show(
     {
       "GET /api/conversations": { body: [conversation] },
@@ -124,4 +125,26 @@ test("lo que no se entregó lo dice junto al mensaje", async () => {
   const bubble = (await screen.findByText("¿Sigue en pie?")).closest("li")!;
   expect(bubble.textContent).toContain("No entregado: ese teléfono no recibe mensajes");
   expect(screen.getByText("¿Le llamamos hoy?").closest("li")!.textContent).not.toContain("No entregado");
+});
+
+test.each([
+  ["es", "Mensaje automático", "Paciente"],
+  ["en", "Automatic message", "Patient"],
+] as const)("el que salió solo no parece del paciente ni de nadie del equipo (%s)", async (locale, label, patient) => {
+  const automatic = { id: 1, body: "Hola, Ana.", at: "2026-12-16T14:58:00Z", person: null, automatic: true, status: "failed" as const };
+  show(
+    {
+      "GET /api/conversations": { body: [{ ...conversation, last_text: "Hola, Ana.", last_incoming: false, last_automatic: true, unread: 0 }] },
+      "POST /api/contacts/ana/messages/open": { body: { ...thread, messages: [automatic] } },
+    },
+    ana,
+    locale,
+  );
+  const bubble = (await within(await screen.findByRole("log")).findByText("Hola, Ana.")).closest("li")!;
+  expect(bubble.textContent).toContain(label);
+  expect(bubble.textContent).not.toContain(patient);
+  // En el lado de la clínica, y si no se entregó se dice.
+  expect(bubble.className).toBe("mine");
+  expect(bubble.querySelector(".failed")).toBeTruthy();
+  expect(screen.getByText(`${label}: Hola, Ana.`)).toBeTruthy();
 });

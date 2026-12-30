@@ -28,6 +28,10 @@ test("cada anotación es una frase con quién y qué", () => {
   expect(tell({ kind: "import", added: 3 }, "Marcos Vidal", "en")).toBe("Marcos Vidal imported 3 entries");
   expect(tell({ kind: "message" })).toBe("Marcos Vidal escribió un mensaje");
   expect(tell({ kind: "message" }, null)).toBe("El paciente escribió un mensaje");
+  expect(tell({ kind: "message", automatic: true }, null)).toBe("Mensaje automático por una llamada perdida");
+  expect(tell({ kind: "message", automatic: true }, null, "en")).toBe("Automatic message for a missed call");
+  expect(tell({ kind: "settings", changed: ["missed_call_text_off"] })).toBe("Marcos Vidal apagó el mensaje automático tras una llamada perdida");
+  expect(tell({ kind: "settings", changed: ["missed_call_text_on"] }, "Marcos Vidal", "en")).toBe("Marcos Vidal turned the automatic missed-call message on");
   expect(tell({ kind: "listen", voicemail: false, allowed: true })).toBe("Marcos Vidal escuchó la grabación");
   expect(tell({ kind: "listen", voicemail: true, allowed: false })).toBe(
     "Marcos Vidal intentó escuchar el mensaje de voz, sin permiso",
