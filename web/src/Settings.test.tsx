@@ -306,3 +306,96 @@ test("el índice de la página nombra la clínica y lleva a cada bloque; abierta
   for (const link of index.getAllByRole("link")) expect(document.querySelector(link.getAttribute("href")!)).toBeTruthy();
   expect(document.querySelector(".which .now")).toBeTruthy();
 });
+
+const retention = (changes: Partial<Schemas["Retention"]> = {}): Schemas["Retention"] => ({ organization_id: "o1", organization: "Red Demo", calls_years: null, texts_years: null, ...changes });
+
+/** Ajustes como los ve dirección, con sus plazos y lo que se borraría ya. */
+const showRetention = async (kept: Schemas["Retention"], expired: Schemas["Expired"] | null, save = 204) => {
+  const sent: { route: string; body: unknown }[] = fakeServer({
+    "GET /api/clinics": { body: [clinic()] },
+    "GET /api/retention": {
+      get body() {
+        const last = save === 204 ? sent.filter(({ route }) => route.startsWith("PUT")).at(-1)?.body : undefined;
+        return [{ ...kept, ...(last as object) }];
+      },
+    },
+    "GET /api/retention/o1/preview": expired ? { body: expired } : { status: 500 },
+    "PUT /api/retention/o1": { status: save === 204 ? 200 : save },
+  });
+  render(<Settings locale="es" directs={RED} />);
+  const form = within(await screen.findByRole("form", { name: "Borrado automático" }));
+  return { form, saves: () => sent.filter(({ route }) => route.startsWith("PUT")).map(({ body }) => body), save: () => userEvent.click(form.getByRole("button", { name: "Guardar plazos" })) };
+};
+
+test("de fábrica no se borra nada, y se puede elegir entre seis plazos", async () => {
+  const { form } = await showRetention(retention(), { calls: 0, texts: 0 });
+  for (const name of ["Llamadas", "Mensajes de texto"]) {
+    const select = form.getByLabelText(name) as HTMLSelectElement;
+    expect(select.value).toBe("");
+    expect([...select.options].map(({ text }) => text)).toEqual(["No borrar", "1 año", "2 años", "3 años", "5 años", "7 años"]);
+  }
+  expect(within(screen.getByRole("navigation", { name: "En esta página" })).getAllByRole("link").at(-1)?.getAttribute("href")).toBe("#block-retention");
+});
+
+test("antes de guardar un plazo dice cuánto se borraría y que no se puede deshacer", async () => {
+  const { form, save, saves } = await showRetention(retention(), { calls: 1240, texts: 1 });
+  await userEvent.selectOptions(form.getByLabelText("Llamadas"), "2 años");
+  await userEvent.selectOptions(form.getByLabelText("Mensajes de texto"), "1 año");
+  await save();
+  const ask = within(await form.findByRole("group", { name: "Borrado automático" }));
+  expect(ask.getByText("Ya pasan del plazo: 1,240 llamadas y 1 mensaje. Se borrarán y no se puede deshacer. ¿Guardar?")).toBeTruthy();
+  expect(ask.getByText(/Los totales de Resultados y de Números bajarán/)).toBeTruthy();
+  expect(saves()).toEqual([]);
+  // El foco cae en no guardar; al decir que no, vuelve al botón y no se ha guardado nada.
+  const no = ask.getByRole("button", { name: "No, no guardar" });
+  expect(document.activeElement).toBe(no);
+  await userEvent.click(no);
+  expect(document.activeElement).toBe(form.getByRole("button", { name: "Guardar plazos" }));
+  expect(saves()).toEqual([]);
+
+  await save();
+  await userEvent.click(await form.findByRole("button", { name: "Sí, guardar y borrar lo antiguo" }));
+  expect(await form.findByText("Plazos guardados.")).toBeTruthy();
+  expect(saves()).toEqual([{ calls_years: 2, texts_years: 1 }]);
+});
+
+test("cambiar el plazo con la pregunta abierta la cierra: hablaba de otro plazo", async () => {
+  const { form, save, saves } = await showRetention(retention(), { calls: 3, texts: 0 });
+  await userEvent.selectOptions(form.getByLabelText("Llamadas"), "2 años");
+  await save();
+  await form.findByRole("group", { name: "Borrado automático" });
+  await userEvent.selectOptions(form.getByLabelText("Llamadas"), "1 año");
+  expect(form.queryByRole("group", { name: "Borrado automático" })).toBeNull();
+  expect(saves()).toEqual([]);
+});
+
+test("si todavía no hay nada que borrar, lo dice; los totales solo bajan si se borran llamadas", async () => {
+  const { form, save } = await showRetention(retention(), { calls: 0, texts: 0 });
+  await userEvent.selectOptions(form.getByLabelText("Mensajes de texto"), "7 años");
+  await save();
+  expect(await form.findByText(/todavía no hay nada que borrar/)).toBeTruthy();
+  expect(form.queryByText(/Los totales de Resultados/)).toBeNull();
+  expect(form.getByRole("button", { name: "Sí, guardar los plazos" })).toBeTruthy();
+});
+
+test("volver a «No borrar» se guarda sin preguntar", async () => {
+  const { form, save, saves } = await showRetention(retention({ calls_years: 2 }), { calls: 9, texts: 9 });
+  await userEvent.selectOptions(form.getByLabelText("Llamadas"), "No borrar");
+  await save();
+  expect(await form.findByText("Plazos guardados.")).toBeTruthy();
+  expect(saves()).toEqual([{ calls_years: null, texts_years: null }]);
+});
+
+test("si no se sabe cuánto se borraría, ni pregunta ni guarda", async () => {
+  const { form, save, saves } = await showRetention(retention(), null);
+  await userEvent.selectOptions(form.getByLabelText("Llamadas"), "1 año");
+  await save();
+  await waitFor(() => expect(form.getByRole("alert").textContent).not.toBe(""));
+  expect(form.queryByRole("group", { name: "Borrado automático" })).toBeNull();
+  expect(saves()).toEqual([]);
+});
+
+test("quien no dirige la empresa no ve el borrado automático", async () => {
+  await show([clinic()]);
+  expect(screen.queryByText("Borrado automático")).toBeNull();
+});

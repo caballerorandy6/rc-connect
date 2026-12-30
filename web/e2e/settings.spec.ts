@@ -129,3 +129,47 @@ test("supervisión no puede dar de alta clínicas", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Añadir una clínica" })).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Añadir una clínica" })).toHaveCount(0);
 });
+
+test("dirección elige cuánto se guardan las llamadas: se dice cuánto se borraría y no se guarda sin un sí", async ({ page }) => {
+  await enterAs(page, "Elena Duarte");
+  await goTo(page, "Ajustes");
+  const form = settingsBlock(page, "borrado");
+  const calls = form.getByLabel("Llamadas");
+  await expect(calls).toHaveValue("");
+  await expect(form.getByLabel("Mensajes de texto")).toHaveValue("");
+
+  // En la demo todo es de hoy: las cifras de una empresa con años de llamadas se ponen a mano.
+  await page.route("**/api/retention/*/preview?*", (route) => route.fulfill({ json: { calls: 1240, texts: 0 } }));
+  await calls.selectOption({ label: "2 años" });
+  await form.getByRole("button", { name: "Guardar plazos" }).click();
+  const ask = form.getByRole("group", { name: "Borrado automático" });
+  await expect(ask).toContainText("Ya pasan del plazo: 1,240 llamadas. Se borrarán y no se puede deshacer.");
+  await expect(ask).toContainText("Los totales de Resultados y de Números bajarán");
+  await expect(ask.getByRole("button", { name: "No, no guardar" })).toBeFocused();
+  await checkPage(page);
+  await page.screenshot({ path: "test-results/borrado-pregunta.png", fullPage: true });
+  await ask.getByRole("button", { name: "No, no guardar" }).click();
+  await expect(form.getByRole("button", { name: "Guardar plazos" })).toBeFocused();
+  await page.reload();
+  await expect(calls).toHaveValue("");
+
+  // Ahora con lo que hay de verdad: nada pasa del plazo todavía.
+  await page.unroute("**/api/retention/*/preview?*");
+  await calls.selectOption({ label: "2 años" });
+  await form.getByRole("button", { name: "Guardar plazos" }).click();
+  await expect(ask).toContainText("todavía no hay nada que borrar");
+  await ask.getByRole("button", { name: "Sí, guardar los plazos" }).click();
+  await expect(form.getByRole("status").filter({ hasText: "Plazos guardados." })).toBeVisible();
+  await page.reload();
+  await expect(calls).toHaveValue("2");
+  await goTo(page, "Actividad");
+  await expect(page.getByText("Elena Duarte cambió cuánto se guardan las llamadas (antes «No borrar», ahora «2 años»)")).toBeVisible();
+  await checkPage(page);
+  await page.getByRole("button", { name: "Salir" }).click();
+
+  // Supervisión lleva dos clínicas, pero el plazo es de toda la empresa.
+  await enterAs(page, "Marcos Vidal");
+  await goTo(page, "Ajustes");
+  await expect(settingsBlock(page, "funciones")).toBeVisible();
+  await expect(settingsBlock(page, "borrado")).toHaveCount(0);
+});

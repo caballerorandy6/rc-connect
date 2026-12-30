@@ -28,8 +28,8 @@ use crate::{
     clock,
     error::{AppError, ErrorBody},
     fax::{self, FaxService},
-    finance, inbox, mail, monitoring, numbers, people, records, reports, seed, settings, texting,
-    tracking, two_step,
+    finance, inbox, mail, monitoring, numbers, people, records, reports, retention, seed, settings,
+    texting, tracking, two_step,
     voice::{self, Voice},
 };
 
@@ -272,6 +272,9 @@ fn api(demo_mode: bool) -> OpenApiRouter<AppState> {
         .routes(routes!(inbox::act))
         .routes(routes!(settings::clinics, settings::add_clinic))
         .routes(routes!(settings::set_clinic))
+        .routes(routes!(retention::retention))
+        .routes(routes!(retention::preview))
+        .routes(routes!(retention::set_retention))
         .routes(routes!(texting::conversations))
         .routes(routes!(texting::open_thread))
         .routes(routes!(texting::write))

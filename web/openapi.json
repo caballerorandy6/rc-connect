@@ -39,7 +39,9 @@
                 "fax_filed",
                 "call_tag",
                 "appointment",
-                "alert"
+                "alert",
+                "retention",
+                "purge"
               ]
             }
           },
@@ -2946,6 +2948,176 @@
         }
       }
     },
+    "/api/retention": {
+      "get": {
+        "summary": "Los plazos de cada empresa que dirige esta persona.",
+        "operationId": "retention",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Retention"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/retention/{id}": {
+      "put": {
+        "summary": "Guarda los plazos. No borra nada en el momento: lo que ya pase de ellos se va la madrugada siguiente.",
+        "operationId": "set_retention",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Periods"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/retention/{id}/preview": {
+      "get": {
+        "summary": "Cuántas llamadas y mensajes se borrarían ya con esos plazos. No cambia nada.",
+        "operationId": "preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "calls_years",
+            "in": "query",
+            "description": "1, 2, 3, 5 o 7.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "texts_years",
+            "in": "query",
+            "description": "1, 2, 3, 5 o 7.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Expired"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tasks": {
       "get": {
         "operationId": "tasks",
@@ -4856,6 +5028,25 @@
         ],
         "description": "Cada destino que se intenta es un tramo de la misma llamada."
       },
+      "Expired": {
+        "type": "object",
+        "description": "Lo que ya pasa de esos plazos.",
+        "required": [
+          "calls",
+          "texts"
+        ],
+        "properties": {
+          "calls": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Recibidas y hechas."
+          },
+          "texts": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "Fax": {
         "type": "object",
         "required": [
@@ -5906,6 +6097,28 @@
           }
         }
       },
+      "Periods": {
+        "type": "object",
+        "description": "Cuántos años se guarda cada cosa. Vacío: no se borra.",
+        "properties": {
+          "calls_years": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1, 2, 3, 5 o 7."
+          },
+          "texts_years": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1, 2, 3, 5 o 7."
+          }
+        }
+      },
       "Person": {
         "type": "object",
         "required": [
@@ -6276,6 +6489,29 @@
             "format": "uuid"
           }
         }
+      },
+      "Retention": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Periods"
+          },
+          {
+            "type": "object",
+            "required": [
+              "organization_id",
+              "organization"
+            ],
+            "properties": {
+              "organization": {
+                "type": "string"
+              },
+              "organization_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          }
+        ]
       },
       "Role": {
         "type": "string",
@@ -7574,6 +7810,54 @@
                 "enum": [
                   "alert"
                 ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Cambió cuántos años se guardan las llamadas y los mensajes de la empresa.",
+            "required": [
+              "before",
+              "after",
+              "kind"
+            ],
+            "properties": {
+              "after": {
+                "$ref": "#/components/schemas/Periods"
+              },
+              "before": {
+                "$ref": "#/components/schemas/Periods"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "retention"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Lo que se borró ese día por pasar del plazo. Sin persona: lo hace la aplicación.",
+            "required": [
+              "calls",
+              "texts",
+              "kind"
+            ],
+            "properties": {
+              "calls": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "purge"
+                ]
+              },
+              "texts": {
+                "type": "integer",
+                "format": "int64"
               }
             }
           }

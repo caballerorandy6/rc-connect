@@ -21,6 +21,7 @@ use crate::{
     fax::FaxStatus,
     inbox::TaskChange,
     reports::Tag,
+    retention::Periods,
     settings::Changed,
 };
 
@@ -50,6 +51,8 @@ pub enum ActivityKind {
     CallTag,
     Appointment,
     Alert,
+    Retention,
+    Purge,
 }
 
 /// Sin el contenido de los mensajes ni de las notas: solo que los hubo.
@@ -133,6 +136,16 @@ pub enum What {
     Alert {
         alert: Alert,
     },
+    /// Cambió cuántos años se guardan las llamadas y los mensajes de la empresa.
+    Retention {
+        before: Periods,
+        after: Periods,
+    },
+    /// Lo que se borró ese día por pasar del plazo. Sin persona: lo hace la aplicación.
+    Purge {
+        calls: i64,
+        texts: i64,
+    },
 }
 
 #[derive(Serialize, ToSchema, sqlx::FromRow)]
@@ -215,7 +228,7 @@ pub async fn activity(
              SELECT 1 FROM unnest($1::uuid[], $2::uuid[]) AS s (organization_id, location_id)
              WHERE s.organization_id = x.organization_id
                AND (s.location_id IS NULL OR s.location_id = x.location_id))
-           AND (x.what ->> 'kind' NOT IN ('listen', 'sign_in', 'rejected', 'list', 'cost', 'import', 'account') OR EXISTS (
+           AND (x.what ->> 'kind' NOT IN ('listen', 'sign_in', 'rejected', 'list', 'cost', 'import', 'account', 'retention', 'purge') OR EXISTS (
              SELECT 1 FROM unnest($3::uuid[], $4::uuid[]) AS s (organization_id, location_id)
              WHERE s.organization_id = x.organization_id
                AND (s.location_id IS NULL OR s.location_id = x.location_id)))

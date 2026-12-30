@@ -1,4 +1,5 @@
-import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from "react";
+import { type FormEvent, type ReactNode, type Ref, useCallback, useEffect, useState } from "react";
+import { Ask, useAsk } from "./Ask";
 import { api, type Schemas } from "./client";
 import { dateLocale, type Locale, messages } from "./i18n";
 import { outsideNumber } from "./outsideNumber";
@@ -15,6 +16,8 @@ const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7];
 const USUAL = { opens: "08:00", closes: "18:00" };
 const MODULES: Schemas["Module"][] = ["texting", "fax", "appointments"];
 const BLOCKS = ["hours", "calls", "notices", "features"] as const;
+/** Los años que se pueden elegir; vacío, no se borra. */
+const YEARS = [null, 1, 2, 3, 5, 7];
 
 /** Una empresa que esta persona dirige entera: puede darle clínicas nuevas. */
 export interface Directed {
@@ -68,7 +71,7 @@ export function Settings({ locale, directs = [] }: { locale: Locale; directs?: D
           <nav className="page-index" aria-label={t.onThisPage}>
             <p className="where">{clinic.location}</p>
             <ul>
-              {BLOCKS.map((block) => (
+              {[...BLOCKS, ...(directs.length > 0 ? (["retention"] as const) : [])].map((block) => (
                 <li key={block}>
                   <a href={`#block-${block}`}>{t.blocks[block].title}</a>
                 </li>
@@ -121,6 +124,7 @@ export function Settings({ locale, directs = [] }: { locale: Locale; directs?: D
             {justAdded && t.newClinic.added}
           </p>
           {clinic && <ClinicForm key={clinic.id} clinic={clinic} locale={locale} onSaved={load} />}
+          {clinic && directs.length > 0 && <Retentions locale={locale} />}
         </div>
         </div>
       )}
@@ -199,7 +203,7 @@ interface ClinicFormProps {
 }
 
 type Body = Schemas["PhoneSettings"];
-type Block = (typeof BLOCKS)[number];
+type Block = (typeof BLOCKS)[number] | "retention";
 type Problem = "hoursInvalid" | "onCallInvalid" | "actionError";
 
 /** Lo que hay guardado de la clínica, como lo espera el servidor: cada bloque cambia solo lo suyo. */
@@ -252,25 +256,32 @@ function ClinicForm({ clinic, locale, onSaved }: ClinicFormProps) {
 
 interface BlockFrameProps {
   block: Block;
+  /** Si el mismo bloque sale más de una vez, cada uno con el suyo. */
+  id?: string;
   t: (typeof messages)[Locale];
   busy: boolean;
   saved: boolean;
   problem: Problem | null;
+  /** La pregunta que ocupa el sitio del botón mientras espera respuesta. */
+  ask?: ReactNode;
+  trigger?: Ref<HTMLButtonElement>;
   onSubmit: (event: FormEvent) => void;
   children: ReactNode;
 }
 
 /** Un bloque con su título, sus recuadros y su propio botón de guardar. */
-function BlockFrame({ block, t, busy, saved, problem, onSubmit, children }: BlockFrameProps) {
+function BlockFrame({ block, id = `block-${block}`, t, busy, saved, problem, ask, trigger, onSubmit, children }: BlockFrameProps) {
   const text = t.blocks[block];
   return (
-    <Form t={t} className="block" aria-labelledby={`block-${block}`} onSubmit={onSubmit}>
-      <h2 id={`block-${block}`}>{text.title}</h2>
+    <Form t={t} className="block" aria-labelledby={id} onSubmit={onSubmit}>
+      <h2 id={id}>{text.title}</h2>
       {children}
       <div className="save">
-        <button type="submit" className="action" disabled={busy}>
-          {text.save}
-        </button>
+        {ask || (
+          <button ref={trigger} type="submit" className="action" disabled={busy}>
+            {text.save}
+          </button>
+        )}
         <p role="status" className="message">
           {saved && text.saved}
         </p>
@@ -649,6 +660,144 @@ function Features({ clinic, locale, save }: BlockProps) {
           </p>
         </fieldset>
       )}
+    </BlockFrame>
+  );
+}
+
+type Retention = Schemas["Retention"];
+
+/** Cuánto se guardan las llamadas y los mensajes de cada empresa que esta persona dirige. */
+function Retentions({ locale }: { locale: Locale }) {
+  const [companies, setCompanies] = useState<Retention[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const t = messages[locale];
+
+  const load = useCallback(async () => {
+    const { data } = await api.GET("/api/retention").catch(() => ({ data: undefined }));
+    if (data) setCompanies(data);
+    setFailed(!data);
+  }, []);
+  useEffect(() => void load(), [load]);
+
+  if (!companies)
+    return (
+      <section className="block" aria-labelledby="block-retention">
+        <h2 id="block-retention">{t.blocks.retention.title}</h2>
+        {failed ? (
+          <div role="alert" className="failure">
+            <p>{t.accessError}</p>
+            <button type="button" className="action" onClick={() => void load()}>
+              {t.retry}
+            </button>
+          </div>
+        ) : (
+          <p role="status">{t.loadingAccess}</p>
+        )}
+      </section>
+    );
+  return companies.map((company, index) => (
+    <RetentionForm key={company.organization_id} id={index === 0 ? "block-retention" : `block-retention-${index}`} company={company} locale={locale} onSaved={load} />
+  ));
+}
+
+/** Es de toda la empresa. Lo borrado no vuelve: antes de guardar un plazo se dice cuánto se iría ya. */
+function RetentionForm({ id, company, locale, onSaved }: { id: string; company: Retention; locale: Locale; onSaved: () => Promise<void> }) {
+  const t = messages[locale];
+  const r = t.retention;
+  const before = { calls_years: company.calls_years ?? null, texts_years: company.texts_years ?? null };
+  const [periods, setPeriods] = useState(before);
+  const [expired, setExpired] = useState<Schemas["Expired"] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const asking = useAsk();
+  const path = { id: company.organization_id };
+
+  function choose(change: Partial<typeof periods>) {
+    asking.close();
+    setSaved(false);
+    setProblem(null);
+    setPeriods((now) => ({ ...now, ...change }));
+  }
+
+  async function save() {
+    setBusy(true);
+    const ok = await api.PUT("/api/retention/{id}", { params: { path }, body: periods }).then(
+      ({ response }) => response.ok,
+      () => false,
+    );
+    if (ok) await onSaved();
+    asking.close();
+    setBusy(false);
+    setSaved(ok);
+    setProblem(ok ? null : "actionError");
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setSaved(false);
+    setProblem(null);
+    // Dejar de borrar no se lleva nada: no hay qué preguntar.
+    const starts = (["calls_years", "texts_years"] as const).some((key) => periods[key] !== null && periods[key] !== before[key]);
+    if (!starts) return save();
+    setBusy(true);
+    const query = Object.fromEntries(Object.entries(periods).filter(([, years]) => years !== null));
+    const result = await api.GET("/api/retention/{id}/preview", { params: { path, query } }).catch(() => undefined);
+    setBusy(false);
+    // Sin saber cuánto se borraría no se pregunta ni se guarda.
+    if (!result?.data) return setProblem("actionError");
+    setExpired(result.data);
+    asking.open();
+  }
+
+  const select = (key: keyof typeof periods, label: string) => (
+    <label>
+      {label}
+      <select value={periods[key] ?? ""} disabled={busy} onChange={(event) => choose({ [key]: event.target.value ? Number(event.target.value) : null })}>
+        {YEARS.map((years) => (
+          <option key={years} value={years ?? ""}>
+            {r.years(years)}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  const amounts = expired && new Intl.ListFormat(dateLocale[locale]).format(r.amounts(expired.calls, expired.texts));
+
+  return (
+    <BlockFrame
+      block="retention"
+      id={id}
+      t={t}
+      busy={busy}
+      saved={saved}
+      problem={problem}
+      trigger={asking.trigger}
+      ask={
+        asking.asking && (
+          <Ask
+            label={t.blocks.retention.title}
+            question={amounts ? r.ask(amounts) : r.askNothing}
+            help={periods.calls_years === null ? r.askHelp : `${r.askHelp} ${r.askTotals}`}
+            yes={amounts ? r.yes : r.yesNothing}
+            no={r.no}
+            busy={busy}
+            onYes={() => void save()}
+            onNo={asking.close}
+          />
+        )
+      }
+      onSubmit={(event) => void submit(event)}
+    >
+      <fieldset>
+        <legend>{r.scope(company.organization)}</legend>
+        <p className="help">{r.help}</p>
+        <div className="pair">
+          {select("calls_years", r.calls)}
+          {select("texts_years", r.texts)}
+        </div>
+        <p className="help">{r.never}</p>
+      </fieldset>
     </BlockFrame>
   );
 }

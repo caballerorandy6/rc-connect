@@ -3,7 +3,7 @@ use rc_connect::{
     MIGRATOR, alerts,
     carriers::{AdsCarrier, FaxCarrier, SmsCarrier},
     config::Config,
-    fax, mail, monitoring, people, reports, routes, seed, texting, voice,
+    fax, mail, monitoring, people, reports, retention, routes, seed, texting, voice,
 };
 use sqlx::postgres::PgPoolOptions;
 use tokio::{net::TcpListener, signal};
@@ -108,6 +108,7 @@ async fn serve(config: Config) -> Result<()> {
         alerts::set_app_url(url);
     }
     tokio::spawn(reports::follow(pool.clone()));
+    tokio::spawn(retention::follow(pool.clone()));
     if let Some(sender) = config.mail {
         tokio::spawn(mail::follow(pool.clone(), sender));
     }

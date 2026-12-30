@@ -6,6 +6,7 @@ const BLOCKS = {
   llamadas: ["Llamadas", "Guardar llamadas", "Guardado."],
   avisos: ["Avisos por correo", "Guardar avisos", "Avisos guardados"],
   funciones: ["Funciones", "Guardar funciones", "Funciones guardadas"],
+  borrado: ["Borrado automático", "Guardar plazos", "Plazos guardados"],
 } as const;
 
 /** Un bloque de Ajustes: su formulario, con su botón y sus avisos. */

@@ -25,6 +25,7 @@ pub mod numbers;
 pub mod people;
 pub mod records;
 pub mod reports;
+pub mod retention;
 pub mod routes;
 pub mod seed;
 pub mod settings;

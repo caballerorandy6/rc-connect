@@ -75,3 +75,13 @@ test("cada paso de una cita dice quién lo dio y para cuándo, sin el motivo", (
   expect(status("booked")).toBe("Marcos Vidal volvió a dejar pendiente una cita");
   expect(tell({ kind: "appointment", change: changed }, "Marcos Vidal", "en")).toBe("Marcos Vidal moved an appointment from Dec 16, 3:30 PM to Dec 17, 9:30 AM");
 });
+
+test("los plazos dicen qué había y qué queda; el borrado, solo cuánto", () => {
+  const years = (calls_years: number | null, texts_years: number | null) => ({ calls_years, texts_years });
+  expect(tell({ kind: "retention", before: years(null, 2), after: years(1, 2) })).toBe("Marcos Vidal cambió cuánto se guardan las llamadas (antes «No borrar», ahora «1 año»)");
+  expect(tell({ kind: "retention", before: years(1, null), after: years(null, 5) }, "Marcos Vidal", "en")).toBe(
+    "Marcos Vidal changed how long the clinics keep calls (was “1 year”, now “Do not delete”) and messages (was “Do not delete”, now “5 years”)",
+  );
+  expect(tell({ kind: "purge", calls: 1, texts: 250 }, null)).toBe("Se borró por pasar del plazo: 1 llamada y 250 mensajes");
+  expect(tell({ kind: "purge", calls: 0, texts: 1 }, null, "en")).toBe("Deleted for being past its period: 1 message");
+});

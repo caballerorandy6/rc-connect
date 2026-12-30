@@ -8,7 +8,7 @@ use axum::{
 };
 use chrono::{DateTime, Datelike, Days, NaiveDate, Utc, Weekday};
 use serde::{Deserialize, Serialize};
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgPool, types::Json as Jsonb};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -118,7 +118,7 @@ pub async fn add_tag(
     Ok(added.rows_affected() > 0)
 }
 
-#[derive(Debug, Default, PartialEq, Eq, Serialize, ToSchema, sqlx::FromRow)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::FromRow)]
 pub struct SourceLine {
     /// Vacío: no entró por un número de origen.
     source: Option<Source>,
@@ -129,7 +129,7 @@ pub struct SourceLine {
 }
 
 /// Las citas de la semana, solo en las clínicas con la agenda encendida. Solo totales.
-#[derive(Debug, Default, PartialEq, Eq, Serialize, ToSchema, sqlx::FromRow)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::FromRow)]
 pub struct AgendaTotals {
     /// Agendadas esta semana unidas a una llamada: durante ella, después o desde la bandeja.
     from_calls: i64,
@@ -143,7 +143,7 @@ pub struct AgendaTotals {
     unmarked: i64,
 }
 
-#[derive(Debug, Default, PartialEq, Eq, Serialize, ToSchema, sqlx::FromRow)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::FromRow)]
 pub struct PersonLine {
     name: String,
     /// Llamadas que contestó.
@@ -154,7 +154,7 @@ pub struct PersonLine {
     outbound: i64,
 }
 
-#[derive(Debug, Default, PartialEq, Eq, Serialize, ToSchema, sqlx::FromRow)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::FromRow)]
 pub struct Totals {
     /// Llamadas recibidas.
     calls: i64,
@@ -171,7 +171,7 @@ pub struct Totals {
     booked: i64,
 }
 
-#[derive(Debug, Default, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct Figures {
     #[serde(flatten)]
     totals: Totals,
@@ -181,8 +181,43 @@ pub struct Figures {
     appointments: Option<AgendaTotals>,
 }
 
-/// Lo que pasó en una clínica en la semana que empieza ese lunes, en su hora.
+/// Lo que pasó en una clínica en la semana que empieza ese lunes. Si de esa semana ya se borró algo por
+/// su plazo, valen las cifras que se guardaron antes.
 async fn figures(
+    tx: &mut PgConnection,
+    location_id: Uuid,
+    monday: NaiveDate,
+) -> sqlx::Result<Figures> {
+    let kept: Option<Jsonb<Figures>> = sqlx::query_scalar(
+        "SELECT figures FROM weekly_figures WHERE location_id = $1 AND week_start = $2",
+    )
+    .bind(location_id)
+    .bind(monday)
+    .fetch_optional(&mut *tx)
+    .await?;
+    match kept {
+        Some(Jsonb(figures)) => Ok(figures),
+        None => count(tx, location_id, monday).await,
+    }
+}
+
+/// Guarda las cifras de una semana antes de borrar algo de ella. La primera vez es la que vale.
+pub async fn keep(tx: &mut PgConnection, location_id: Uuid, monday: NaiveDate) -> sqlx::Result<()> {
+    let figures = figures(tx, location_id, monday).await?;
+    sqlx::query(
+        "INSERT INTO weekly_figures (location_id, week_start, figures) VALUES ($1, $2, $3)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(location_id)
+    .bind(monday)
+    .bind(Jsonb(figures))
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+/// Cuenta la semana con lo que hay en la base de datos, en la hora de la clínica.
+async fn count(
     tx: &mut PgConnection,
     location_id: Uuid,
     monday: NaiveDate,
@@ -200,7 +235,10 @@ async fn figures(
                 (SELECT count(DISTINCT mine.contact_id) FROM mine, w
                   WHERE NOT EXISTS (SELECT 1 FROM calls old
                                     WHERE old.location_id = $1 AND old.contact_id = mine.contact_id
-                                      AND old.started_at < w.a)) AS first_time,
+                                      AND old.started_at < w.a)
+                    -- Llamó antes, aunque esa llamada ya se borrara por su plazo.
+                    AND NOT EXISTS (SELECT 1 FROM contacts c
+                                    WHERE c.id = mine.contact_id AND c.first_called_on < $2)) AS first_time,
                 (SELECT count(*) FROM outbound_calls o, w
                   WHERE o.location_id = $1 AND o.started_at >= w.a AND o.started_at < w.b) AS outbound,
                 (SELECT count(*) FROM messages m, w
@@ -261,8 +299,8 @@ async fn figures(
     let appointments = sqlx::query_as(
         "WITH w AS (SELECT $2::date::timestamp AT TIME ZONE 'America/Chicago' AS a,
                            ($2::date + 7)::timestamp AT TIME ZONE 'America/Chicago' AS b)
-         SELECT count(*) FILTER (WHERE x.booked_at >= w.a AND x.booked_at < w.b AND x.call_id IS NOT NULL) AS from_calls,
-                count(*) FILTER (WHERE x.booked_at >= w.a AND x.booked_at < w.b AND x.call_id IS NULL) AS without_call,
+         SELECT count(*) FILTER (WHERE x.booked_at >= w.a AND x.booked_at < w.b AND (x.call_id IS NOT NULL OR x.call_deleted)) AS from_calls,
+                count(*) FILTER (WHERE x.booked_at >= w.a AND x.booked_at < w.b AND x.call_id IS NULL AND NOT x.call_deleted) AS without_call,
                 count(*) FILTER (WHERE x.starts_at >= w.a AND x.starts_at < w.b AND x.status = 'attended') AS attended,
                 count(*) FILTER (WHERE x.starts_at >= w.a AND x.starts_at < w.b AND x.status = 'missed') AS missed,
                 count(*) FILTER (WHERE x.starts_at >= w.a AND x.starts_at < w.b AND x.status = 'cancelled') AS cancelled,

@@ -340,8 +340,8 @@ async fn insert(
 ) -> sqlx::Result<i64> {
     let now = clock::now(tx).await?;
     sqlx::query_scalar(
-        "INSERT INTO messages (organization_id, location_id, contact_id, sent_by, body, at, status, carrier_ref)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
+        "INSERT INTO messages (organization_id, location_id, contact_id, sent_by, body, at, shift, status, carrier_ref)
+         VALUES ($1, $2, $3, $4, $5, $6, $6 - now(), $7, $8) RETURNING id",
     )
     .bind(to.organization_id)
     .bind(to.location_id)

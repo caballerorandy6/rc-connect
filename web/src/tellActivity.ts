@@ -68,6 +68,16 @@ export function tellActivity(entry: Schemas["ActivityEntry"], locale: Locale): s
       return t.did.tagged(who, t.tags[entry.tag], entry.removed);
     case "account":
       return t.did.account[entry.change](who, entry.about);
+    case "retention": {
+      const { before, after } = entry;
+      const changes = [
+        ...(before.calls_years !== after.calls_years ? [t.did.keepsCalls(t.retention.years(before.calls_years ?? null), t.retention.years(after.calls_years ?? null))] : []),
+        ...(before.texts_years !== after.texts_years ? [t.did.keepsTexts(t.retention.years(before.texts_years ?? null), t.retention.years(after.texts_years ?? null))] : []),
+      ];
+      return t.did.keeps(who, list.format(changes));
+    }
+    case "purge":
+      return t.did.purged(list.format(t.retention.amounts(entry.calls, entry.texts)));
     case "settings":
       return `${who} ${list.format(entry.changed.map((change) => t.did.settings[change]))}`;
   }

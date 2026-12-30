@@ -1037,6 +1037,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Los plazos de cada empresa que dirige esta persona. */
+        get: operations["retention"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/retention/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Guarda los plazos. No borra nada en el momento: lo que ya pase de ellos se va la madrugada siguiente. */
+        put: operations["set_retention"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/retention/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cuántas llamadas y mensajes se borrarían ya con esos plazos. No cambia nada. */
+        get: operations["preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks": {
         parameters: {
             query?: never;
@@ -1649,6 +1700,16 @@ export interface components {
             outcome: components["schemas"]["Outcome"];
             reason: string;
         };
+        /** @description Lo que ya pasa de esos plazos. */
+        Expired: {
+            /**
+             * Format: int64
+             * @description Recibidas y hechas.
+             */
+            calls: number;
+            /** Format: int64 */
+            texts: number;
+        };
         Fax: {
             /** Format: date-time */
             at: string;
@@ -1976,6 +2037,19 @@ export interface components {
             now: string;
             organizations: components["schemas"]["Organization"][];
         };
+        /** @description Cuántos años se guarda cada cosa. Vacío: no se borra. */
+        Periods: {
+            /**
+             * Format: int32
+             * @description 1, 2, 3, 5 o 7.
+             */
+            calls_years?: number | null;
+            /**
+             * Format: int32
+             * @description 1, 2, 3, 5 o 7.
+             */
+            texts_years?: number | null;
+        };
         Person: {
             access: components["schemas"]["Access"][];
             email: string;
@@ -2100,6 +2174,11 @@ export interface components {
             name: string;
         };
         Reset: {
+            /** Format: uuid */
+            organization_id: string;
+        };
+        Retention: components["schemas"]["Periods"] & {
+            organization: string;
             /** Format: uuid */
             organization_id: string;
         };
@@ -2489,6 +2568,18 @@ export interface components {
             alert: components["schemas"]["Alert"];
             /** @enum {string} */
             kind: "alert";
+        } | {
+            after: components["schemas"]["Periods"];
+            before: components["schemas"]["Periods"];
+            /** @enum {string} */
+            kind: "retention";
+        } | {
+            /** Format: int64 */
+            calls: number;
+            /** @enum {string} */
+            kind: "purge";
+            /** Format: int64 */
+            texts: number;
         };
         WithPassword: {
             password: string;
@@ -2505,7 +2596,7 @@ export interface operations {
     activity: {
         parameters: {
             query?: {
-                kind?: "call" | "outbound" | "task" | "correction" | "message" | "listen" | "settings" | "view" | "sign_in" | "rejected" | "list" | "cost" | "import" | "account" | "fax" | "fax_open" | "fax_filed" | "call_tag" | "appointment" | "alert";
+                kind?: "call" | "outbound" | "task" | "correction" | "message" | "listen" | "settings" | "view" | "sign_in" | "rejected" | "list" | "cost" | "import" | "account" | "fax" | "fax_open" | "fax_filed" | "call_tag" | "appointment" | "alert" | "retention" | "purge";
                 location?: string;
                 person?: string;
                 /** @description Parte del nombre del paciente. */
@@ -5034,6 +5125,138 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    retention: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Retention"][];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_retention: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Periods"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    preview: {
+        parameters: {
+            query?: {
+                /** @description 1, 2, 3, 5 o 7. */
+                calls_years?: number;
+                /** @description 1, 2, 3, 5 o 7. */
+                texts_years?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Expired"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
