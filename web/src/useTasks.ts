@@ -13,7 +13,8 @@ export function useTasks(person: string | null, onSessionLost: () => void) {
     const { data, response } = await api
       .GET("/api/tasks")
       .catch(() => ({ data: undefined, response: undefined }));
-    if (response?.status === 401) onSessionLost();
+    // 423: otra pestaña bloqueó la pantalla.
+    if (response?.status === 401 || response?.status === 423) onSessionLost();
     setOffline(!data);
     if (data) setList(data);
   }, [onSessionLost]);

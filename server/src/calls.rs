@@ -58,6 +58,8 @@ pub enum EventKind {
     Started,
     /// La clínica estaba cerrada: no suena en ningún puesto.
     Closed,
+    /// Pasa a sonar en otra clínica de la red.
+    Forwarded,
     MenuChosen {
         topic: Topic,
     },
@@ -125,7 +127,7 @@ pub fn summarize(events: &[Event]) -> Summary {
     let mut correction: Option<(DateTime<Utc>, i32, Outcome)> = None;
     for event in events {
         match &event.kind {
-            EventKind::Started | EventKind::Recorded => {}
+            EventKind::Started | EventKind::Recorded | EventKind::Forwarded => {}
             EventKind::Closed => after_hours = true,
             EventKind::MenuChosen { topic } => chosen = Some(*topic),
             EventKind::Ringing { leg, target } => {

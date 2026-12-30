@@ -366,3 +366,184 @@ async fn reiniciar_la_demo_no_cierra_la_sesion(pool: PgPool) {
     seed::reset(&pool).await.unwrap();
     assert_eq!(get(&app, &cookie, "/api/contacts").await.0, StatusCode::OK);
 }
+
+#[sqlx::test]
+async fn con_la_pantalla_bloqueada_solo_queda_el_telefono_hasta_poner_la_contrasena(pool: PgPool) {
+    let app = demo(&pool).await;
+    let cookie = login(&app, "lucia").await;
+    let other = login(&app, "lucia").await;
+    let (_, me) = get(&app, &cookie, "/api/me").await;
+    assert_eq!(
+        (&me["locked"], &me["lock_after_seconds"]),
+        (&json!(false), &json!(900))
+    );
+
+    let (status, _) = post(&app, &cookie, "/api/lock", Value::Null).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(get(&app, &cookie, "/api/me").await.1["locked"], true);
+    for path in ["/api/contacts", "/api/calls", "/api/tasks", "/api/activity"] {
+        assert_eq!(
+            get(&app, &cookie, path).await.0,
+            StatusCode::LOCKED,
+            "{path}"
+        );
+    }
+    // El teléfono sigue: puede sonar y contestarse.
+    assert_ne!(get(&app, &cookie, "/api/phone").await.0, StatusCode::LOCKED);
+    // Su otra sesión, en otro equipo, no se bloquea.
+    assert_eq!(get(&app, &other, "/api/contacts").await.0, StatusCode::OK);
+
+    let wrong = json!({ "password": "no-es-esta" });
+    assert_eq!(
+        post(&app, &cookie, "/api/unlock", wrong).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        get(&app, &cookie, "/api/contacts").await.0,
+        StatusCode::LOCKED
+    );
+    let right = json!({ "password": seed::PASSWORD });
+    assert_eq!(
+        post(&app, &cookie, "/api/unlock", right).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(get(&app, &cookie, "/api/contacts").await.0, StatusCode::OK);
+    // El intento fallido queda anotado, como al entrar.
+    let rejected: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM access_log WHERE kind = 'rejected'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(rejected, 1);
+
+    // Demasiados intentos seguidos y hay que esperar, aunque después se acierte.
+    post(&app, &cookie, "/api/lock", Value::Null).await;
+    let mut last = StatusCode::OK;
+    for _ in 0..11 {
+        last = post(&app, &cookie, "/api/unlock", json!({ "password": "mal" }))
+            .await
+            .0;
+    }
+    assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
+    let right = json!({ "password": seed::PASSWORD });
+    assert_eq!(
+        post(&app, &cookie, "/api/unlock", right).await.0,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    // Salir sigue siendo posible.
+    assert_eq!(
+        post(&app, &cookie, "/api/logout", Value::Null).await.0,
+        StatusCode::NO_CONTENT
+    );
+}
+
+#[sqlx::test]
+async fn con_verificacion_en_dos_pasos_la_contrasena_sola_no_basta(pool: PgPool) {
+    use rc_connect::two_step::{code, step_at};
+    let app = demo(&pool).await;
+    let cookie = login(&app, "lucia").await;
+    assert_eq!(get(&app, &cookie, "/api/me").await.1["two_step"], false);
+    let password = json!({ "password": seed::PASSWORD });
+
+    // Pedir la clave exige la contraseña, y hasta confirmar un código no cambia nada.
+    let wrong = json!({ "password": "no-es-esta" });
+    assert_eq!(
+        post(&app, &cookie, "/api/two-step/start", wrong).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    let (status, setup) = post(&app, &cookie, "/api/two-step/start", password.clone()).await;
+    assert_eq!(status, StatusCode::OK);
+    let text = setup["secret"].as_str().unwrap();
+    assert_eq!(text.len(), 32);
+    assert_eq!(
+        setup["uri"].as_str().unwrap(),
+        format!(
+            "otpauth://totp/RC%20Connect:lucia%40demo.example?secret={text}&issuer=RC%20Connect"
+        )
+    );
+    // A medias no bloquea la entrada: sigue valiendo la contraseña sola.
+    assert!(!login(&app, "lucia").await.is_empty());
+    assert_eq!(
+        post(
+            &app,
+            &cookie,
+            "/api/two-step/confirm",
+            json!({ "code": "000000" })
+        )
+        .await
+        .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+
+    let secret: Vec<u8> =
+        sqlx::query_scalar("SELECT totp_pending FROM users WHERE email = 'lucia@demo.example'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let now = || step_at(chrono::Utc::now().timestamp());
+    let confirm = json!({ "code": code(&secret, now()) });
+    assert_eq!(
+        post(&app, &cookie, "/api/two-step/confirm", confirm)
+            .await
+            .0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(get(&app, &cookie, "/api/me").await.1["two_step"], true);
+
+    // Ahora entrar pide el código: sin él, con uno malo, y con el que ya se usó, no se entra.
+    let sign_in = |code: Option<String>| {
+        let app = app.clone();
+        async move {
+            let body =
+                json!({ "email": "lucia@demo.example", "password": seed::PASSWORD, "code": code });
+            common::send(&app, "", "POST", "/api/login", Some(body))
+                .await
+                .0
+        }
+    };
+    assert_eq!(sign_in(None).await, StatusCode::PRECONDITION_REQUIRED);
+    assert_eq!(
+        sign_in(Some("000000".into())).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        sign_in(Some(code(&secret, now()))).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        sign_in(Some(code(&secret, now() + 1))).await,
+        StatusCode::NO_CONTENT
+    );
+    // Una contraseña equivocada no revela que la cuenta pide código.
+    let body = json!({ "email": "lucia@demo.example", "password": "no-es-esta" });
+    assert_eq!(
+        common::send(&app, "", "POST", "/api/login", Some(body))
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Queda anotado, y dirección lo ve.
+    let elena = login(&app, "elena").await;
+    let (_, activity) = get(&app, &elena, "/api/activity?kind=account").await;
+    assert_eq!(activity["entries"][0]["change"], "two_step_on");
+    assert_eq!(activity["entries"][0]["about"], "Lucía Ferrer");
+
+    // Quitarla pide la contraseña.
+    assert_eq!(
+        post(
+            &app,
+            &cookie,
+            "/api/two-step/off",
+            json!({ "password": "no" })
+        )
+        .await
+        .0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        post(&app, &cookie, "/api/two-step/off", password).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(sign_in(None).await, StatusCode::NO_CONTENT);
+}

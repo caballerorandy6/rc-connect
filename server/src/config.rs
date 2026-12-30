@@ -5,6 +5,9 @@ use sentry::types::Dsn;
 
 use crate::{
     audio::{AudioKey, Store},
+    awssms::AwsSms,
+    faxage::Faxage,
+    mail,
     voice::Voice,
 };
 
@@ -17,6 +20,12 @@ pub struct Config {
     /// Adónde avisan de sus errores el servidor y la web. Sin ellas no se envía nada.
     pub sentry: Option<Dsn>,
     pub sentry_web: Option<Dsn>,
+    /// La cuenta de correo por la que salen los avisos. Sin ella no sale ninguno.
+    pub mail: Option<mail::Sender>,
+    /// La cuenta del proveedor de fax. Sin ella no sale ni entra ningún fax de verdad.
+    pub fax: Option<Faxage>,
+    /// La cola de AWS por la que entran los mensajes de texto. Sin ella no sale ni entra ninguno de verdad.
+    pub sms: Option<AwsSms>,
 }
 
 fn dsn(name: &str) -> Result<Option<Dsn>> {
@@ -64,11 +73,50 @@ impl Config {
                     ws_url: env::var("VOICE_WS_URL").context("falta VOICE_WS_URL")?,
                     turn_url: env::var("VOICE_TURN_URL").context("falta VOICE_TURN_URL")?,
                     password: env::var("VOICE_PASSWORD").context("falta VOICE_PASSWORD")?,
+                    secret: env::var("VOICE_SECRET")
+                        .ok()
+                        .filter(|secret| secret.len() >= 16)
+                        .context("VOICE_SECRET debe tener al menos 16 caracteres")?,
                 }),
                 Err(_) => None,
             },
             sentry: dsn("SENTRY_DSN")?,
             sentry_web: dsn("SENTRY_WEB_DSN")?,
+            mail: match (env::var("MAIL_URL"), env::var("MAIL_FROM")) {
+                (Ok(url), Ok(from)) if !url.is_empty() && !from.is_empty() => {
+                    if !mail::encrypted(&url) {
+                        bail!("MAIL_URL debe ir cifrada: smtps://… o smtp://…?tls=required");
+                    }
+                    // La misma clave que guarda los faxes los abre para adjuntarlos.
+                    let key = env::var("AUDIO_KEY")
+                        .ok()
+                        .and_then(|key| AudioKey::parse(&key).ok());
+                    Some(mail::Sender::new(&url, &from, key)?)
+                }
+                _ => None,
+            },
+            fax: match (
+                env::var("FAXAGE_USERNAME"),
+                env::var("FAXAGE_COMPANY"),
+                env::var("FAXAGE_PASSWORD"),
+            ) {
+                (Ok(username), Ok(company), Ok(password))
+                    if !username.is_empty() && !company.is_empty() && !password.is_empty() =>
+                {
+                    Some(Faxage::new(username, company, password, None))
+                }
+                _ => None,
+            },
+            sms: match (env::var("SMS_REGION"), env::var("SMS_QUEUE_URL")) {
+                (Ok(region), Ok(queue)) if !region.is_empty() && !queue.is_empty() => {
+                    let configuration = env::var("SMS_CONFIGURATION_SET")
+                        .ok()
+                        .filter(|name| !name.is_empty());
+                    // Las claves son las del rol del servidor: no se escriben en ningún sitio.
+                    Some(AwsSms::new(region, queue, configuration, None))
+                }
+                _ => None,
+            },
         })
     }
 }

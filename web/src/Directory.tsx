@@ -14,7 +14,7 @@ interface DirectoryProps {
   onPick: (extension: string) => void;
 }
 
-/** Los compañeros de las demás clínicas, con buscador: son demasiados para tenerlos siempre a la vista. */
+/** Los compañeros de las demás clínicas, con buscador: son demasiados para tenerlos siempre a la vista. Se llama igual en todas partes. */
 export function Directory({ colleagues, verb, presence, locale, onPick }: DirectoryProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -53,7 +53,7 @@ export function Directory({ colleagues, verb, presence, locale, onPick }: Direct
         }}
       >
         <Icon name="search" />
-        {colleagues.some(({ near }) => near) ? t.otherClinic : t.findColleague}
+        <span>{t.otherClinic}</span>
       </button>
       {open && (
         <div ref={keepInside} className="picker" role="dialog" aria-label={t.directory} tabIndex={-1}>

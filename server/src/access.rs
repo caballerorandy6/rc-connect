@@ -25,6 +25,10 @@ pub enum Permission {
     SeeRecordingLog,
     /// Horario y menú del teléfono.
     ManageClinic,
+    /// Qué partes de la aplicación usa cada clínica.
+    ManageModules,
+    /// Crear cuentas y dar o quitar permisos.
+    ManagePeople,
 }
 
 /// Un rol de una persona en una sede, o en toda la empresa si no hay sede.
@@ -48,7 +52,10 @@ impl Grant {
             Permission::HearRecordings => self.role != Role::Marketing && self.can_hear_recordings,
             Permission::ManageClinic => matches!(self.role, Role::Owner | Role::Supervisor),
             Permission::SeeCampaigns => matches!(self.role, Role::Owner | Role::Marketing),
-            Permission::SeePayments | Permission::SeeRecordingLog => self.role == Role::Owner,
+            Permission::SeePayments
+            | Permission::SeeRecordingLog
+            | Permission::ManageModules
+            | Permission::ManagePeople => self.role == Role::Owner,
         }
     }
 }
@@ -87,13 +94,15 @@ pub fn manages(roles: &[Role]) -> bool {
 mod tests {
     use super::{Permission::*, Role::*, *};
 
-    const ALL: [Permission; 6] = [
+    const ALL: [Permission; 8] = [
         SeeContacts,
         SeePayments,
         SeeCampaigns,
         HearRecordings,
         SeeRecordingLog,
         ManageClinic,
+        ManageModules,
+        ManagePeople,
     ];
 
     fn grant(role: Role, location: Option<u128>, can_hear_recordings: bool) -> Grant {
@@ -119,7 +128,9 @@ mod tests {
                 SeePayments,
                 SeeCampaigns,
                 SeeRecordingLog,
-                ManageClinic
+                ManageClinic,
+                ManageModules,
+                ManagePeople
             ]
         );
         assert_eq!(allowed(Supervisor, false), [SeeContacts, ManageClinic]);

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { type Browser, expect, type Page, test } from "@playwright/test";
-import { checkPage, goTo } from "./helpers";
+import { checkPage, goTo, saveSettings } from "./helpers";
 
 // La centralita es la misma para todas las pantallas: basta con probarla una vez.
 test.skip(({ viewport }) => (viewport?.width ?? 0) < 1000, "solo en ordenador");
@@ -8,7 +8,7 @@ test.skip(({ viewport }) => (viewport?.width ?? 0) < 1000, "solo en ordenador");
 test.beforeEach(async ({ request }) => {
   expect((await request.post("/api/demo/reset")).ok()).toBe(true);
   // La centralita tarda hasta un segundo en olvidar los ajustes de la prueba anterior.
-  await lineIs("abierta,0");
+  await lineIs("abierta,0,,,101-102,103");
 });
 
 /** macOS no da el micrófono al Chrome de las pruebas: cada persona emite su propio tono. */
@@ -39,6 +39,15 @@ async function agent(browser: Browser, name: string, hertz: number) {
   const page = await open(browser, hertz, "/");
   await page.getByRole("button", { name }).click();
   await expect(phone(page).getByText(/Teléfono listo/)).toBeVisible();
+  return page;
+}
+
+/** Dirección no tiene puesto en la centralita: entra sin teléfono. */
+async function owner(browser: Browser) {
+  const page = await open(browser, MARCOS, "/");
+  await page.getByRole("button", { name: "Elena Duarte" }).click();
+  // La pantalla de entrada también tiene título: se espera a algo que solo hay dentro.
+  await expect(page.getByRole("navigation", { name: "Secciones" })).toBeVisible();
   return page;
 }
 
@@ -86,7 +95,7 @@ test("suenan dos puestos, contesta uno, cambia de pantalla y pasa la llamada", a
   await callClinic(patient);
   for (const page of [lucia, marcos]) {
     await expect(phone(page).getByText("Llama Ana Ejemplo")).toBeVisible();
-    await expect(phone(page).getByText("Marcó el 8001 Clínica Jacaranda")).toBeVisible();
+    await expect(phone(page).getByText("Llamó a Clínica Jacaranda")).toBeVisible();
   }
   await checkPage(lucia);
 
@@ -110,17 +119,20 @@ test("suenan dos puestos, contesta uno, cambia de pantalla y pasa la llamada", a
   await hears(patient, 0);
   await mute.click();
   await hears(patient, LUCIA);
-  const hold = phone(lucia).getByRole("button", { name: "Poner en espera" });
-  await hold.click();
+  await phone(lucia).getByRole("button", { name: "Poner en espera" }).click();
   await expect(phone(lucia).getByText("Ana Ejemplo en espera")).toBeVisible();
   await hears(patient, 0);
-  await hold.click();
+  // Encendido, el botón dice lo que hará ahora.
+  const unhold = phone(lucia).getByRole("button", { name: "Quitar la espera" });
+  await expect(unhold).toHaveAttribute("aria-pressed", "true");
+  await unhold.click();
+  await expect(phone(lucia).getByRole("button", { name: "Poner en espera" })).toHaveAttribute("aria-pressed", "false");
   await Promise.all([hears(patient, LUCIA), hears(lucia, PATIENT)]);
 
   await phone(lucia).getByRole("button", { name: "Pasar a Marcos Vidal" }).click();
   await expect(phone(marcos).getByText("Llama Ana Ejemplo")).toBeVisible();
   // El número marcado al principio se conserva.
-  await expect(phone(marcos).getByText("Marcó el 8001 Clínica Jacaranda")).toBeVisible();
+  await expect(phone(marcos).getByText("Llamó a Clínica Jacaranda")).toBeVisible();
   await expect(phone(lucia).getByText("Llamada pasada.")).toBeVisible();
   await phone(marcos).getByRole("button", { name: "Contestar" }).click();
   await Promise.all([hears(patient, MARCOS), hears(marcos, PATIENT)]);
@@ -139,6 +151,126 @@ test("suenan dos puestos, contesta uno, cambia de pantalla y pasa la llamada", a
   for (const text of ["Contesta Lucía Ferrer", "Lucía Ferrer pasa la llamada", "Contesta Marcos Vidal"]) {
     await expect(path).toContainText(text);
   }
+});
+
+test("recepción marca un número de fuera: no sale a emergencias y suena en el teléfono del paciente", async ({ browser }) => {
+  test.setTimeout(60_000);
+  const [patient, lucia] = await Promise.all([
+    open(browser, PATIENT, "/paciente"),
+    agent(browser, "Lucía Ferrer", LUCIA),
+  ]);
+  // Ana llamó antes y nadie contestó: su ficha está abierta.
+  expect((await lucia.request.post("/api/demo/calls", { data: { scenario: "no_answer" } })).ok()).toBe(true);
+  await expect(lucia.getByRole("region", { name: "Ficha de Ana Ejemplo" })).toBeVisible();
+  const number = phone(lucia).getByLabel("Número de fuera");
+  const call = phone(lucia).getByRole("button", { name: "Llamar", exact: true });
+  await number.fill("911");
+  await call.click();
+  await expect(phone(lucia).getByText("Este teléfono no llama a emergencias. Marca el 911 desde otro teléfono.")).toBeVisible();
+  await expect(phone(lucia).getByText(/Teléfono listo/)).toBeVisible();
+  await checkPage(lucia);
+
+  await number.fill("(713) 555-0100");
+  await call.click();
+  await expect(phone(lucia).getByText("Llamando a Ana Ejemplo…")).toBeVisible();
+  // Ve el número de la clínica, no la extensión de Lucía.
+  await expect(patient.getByText("Llama Clínica Jacaranda")).toBeVisible();
+  await patient.getByRole("button", { name: "Contestar" }).click();
+  await expect(phone(lucia).getByText("Hablando con Ana Ejemplo")).toBeVisible();
+  await Promise.all([hears(patient, LUCIA), hears(lucia, PATIENT)]);
+  // Una llamada que hizo ella no se pasa a nadie.
+  await expect(phone(lucia).getByRole("button", { name: /Pasar a/ })).toHaveCount(0);
+  await phone(lucia).getByRole("button", { name: "Colgar" }).click();
+  await expect(patient.getByText("Listo para llamar.")).toBeVisible();
+  await expect(phone(lucia).getByLabel("Número de fuera")).toHaveValue("");
+  // Lo anota la centralita: Lucía no tiene que escribir nada.
+  const history = lucia.getByRole("region", { name: "Historial" }).getByRole("listitem");
+  await expect(history.first()).toHaveText(/Lucía Ferrer marcó desde aquí y hablaron menos de un minuto/, { timeout: 10_000 });
+
+  // Desde la ficha se marca sin escribir el número. Esta vez Ana no la coge y Lucía cuelga.
+  const file = lucia.getByRole("region", { name: "Ficha de Ana Ejemplo" });
+  await checkPage(lucia);
+  await file.getByRole("button", { name: "Llamar a Ana Ejemplo" }).click();
+  await expect(phone(lucia).getByText("Llamando a Ana Ejemplo…")).toBeVisible();
+  // Con una llamada en marcha no se puede empezar otra: la ficha dice que se está llamando.
+  await expect(file.getByRole("button", { name: "Llamar a Ana Ejemplo" })).toHaveCount(0);
+  await expect(file.getByRole("status").filter({ hasText: "Llamando a Ana Ejemplo…" })).toBeVisible();
+  await expect(patient.getByText("Llama Clínica Jacaranda")).toBeVisible();
+  await expect(patient.getByRole("button", { name: "Rechazar" })).toBeVisible();
+  await phone(lucia).getByRole("button", { name: "Colgar" }).click();
+  await expect(patient.getByText("Listo para llamar.")).toBeVisible();
+  await expect(phone(lucia).getByText(/Teléfono listo/)).toBeVisible();
+  await expect(history.first()).toHaveText(/Lucía Ferrer marcó desde aquí y no contestaron/, { timeout: 10_000 });
+});
+
+test("al contestar se abre la ficha de quien llama, nada salta, y al colgar queda a la vista", async ({ browser }) => {
+  test.setTimeout(90_000);
+  const [patient, lucia] = await Promise.all([
+    open(browser, PATIENT, "/paciente"),
+    agent(browser, "Lucía Ferrer", LUCIA),
+  ]);
+  // Preguntar por la llamada antes de que la centralita la anote no es un error.
+  const failed: string[] = [];
+  lucia.on("response", (response) => {
+    if (response.status() >= 400) failed.push(`${response.status()} ${new URL(response.url()).pathname}`);
+  });
+  // Ana llamó antes y nadie contestó: tiene una llamada pendiente.
+  expect((await lucia.request.post("/api/demo/calls", { data: { scenario: "no_answer" } })).ok()).toBe(true);
+  const file = lucia.getByRole("region", { name: "Ficha de Ana Ejemplo" });
+  await expect(file).toBeVisible();
+  const title = lucia.getByRole("heading", { level: 1 });
+  const row = lucia.getByRole("list", { name: "Por llamar" }).locator("> li .row").first();
+  const before = { title: await title.boundingBox(), row: await row.boundingBox(), band: (await phone(lucia).boundingBox())!.height };
+
+  await callClinic(patient);
+  await expect(phone(lucia).getByText("Llama Ana Ejemplo")).toBeVisible();
+  await expect(phone(lucia).getByText("Tiene una llamada pendiente")).toBeVisible();
+  // Al sonar cambia el color de la banda, no su altura: lo de debajo sigue en su sitio.
+  expect((await phone(lucia).boundingBox())!.height).toBe(before.band);
+  expect(await title.boundingBox()).toEqual(before.title);
+  expect(await row.boundingBox()).toEqual(before.row);
+
+  await phone(lucia).getByRole("button", { name: "Contestar" }).click();
+  await expect(phone(lucia).getByText("Hablando con Ana Ejemplo")).toBeVisible();
+  await expect(file.getByText("En llamada", { exact: true })).toBeVisible();
+  await expect(file.getByText("Esta llamada atiende su llamada pendiente.")).toBeVisible();
+  await expect(file.getByText("Prefiere que la llamada sea por la tarde.")).toBeVisible();
+  await expect(file.getByText("Próxima cita")).toBeVisible();
+  // Ningún «Llamar» apagado a la vista mientras se habla con ella.
+  await expect(file.getByRole("button", { name: "Llamar a Ana Ejemplo" })).toHaveCount(0);
+  // Contestar es tomar: la fila dice quién habla y ya no ofrece «Tomar».
+  await expect(row.getByText("En llamada contigo")).toBeVisible();
+  await expect(row.getByText("Sin dueño")).toHaveCount(0);
+  await expect(lucia.getByRole("button", { name: "Tomar la llamada de Ana Ejemplo" })).toHaveCount(0);
+  expect((await phone(lucia).boundingBox())!.height).toBe(before.band);
+  expect(await row.boundingBox()).toEqual(before.row);
+  await checkPage(lucia);
+
+  // Desde otra sección, la banda lleva de vuelta a la ficha.
+  await goTo(lucia, "Llamadas");
+  await phone(lucia).getByRole("button", { name: "Ver ficha" }).click();
+  await expect(file.getByText("En llamada", { exact: true })).toBeVisible();
+  await expect(phone(lucia).getByRole("button", { name: "Ver ficha" })).toHaveCount(0);
+
+  await phone(lucia).getByRole("button", { name: "Colgar" }).click();
+  await expect(phone(lucia).getByText(/Teléfono listo/)).toBeVisible();
+  // Queda rastro de la llamada: en la banda y en la ficha, que sigue abierta.
+  await expect(phone(lucia).getByText(/^Última llamada: Ana Ejemplo/)).toBeVisible();
+  await expect(file.getByText(/^Llamada terminada/)).toBeVisible();
+  await checkPage(lucia);
+  // La llamada pendiente ya es suya: cómo fue se pregunta en la propia ficha, sin tomar nada ni pasar por otro botón.
+  await expect(row.getByText("La tienes tú")).toBeVisible();
+  await expect(file.getByRole("heading", { name: "¿Cómo fue la llamada?" })).toBeInViewport();
+  await expect(file.getByRole("button", { name: "Anotar cómo fue" })).toHaveCount(0);
+  await file.getByRole("button", { name: "Hablamos" }).click();
+  await expect(lucia.getByText("Intento anotado para Ana Ejemplo.")).toBeVisible();
+  await expect(file.getByText("Anotado. Falta decidir qué sigue.")).toBeVisible();
+  // De ahí se pasa a su llamada por devolver, que sigue siendo suya, para decidir qué sigue.
+  await file.getByRole("button", { name: "Ver su llamada pendiente" }).click();
+  await expect(file.getByText(/^Llamada terminada/)).toHaveCount(0);
+  await expect(file).toBeVisible();
+  await expect(row.getByText("La tienes tú")).toBeVisible();
+  expect(failed).toEqual([]);
 });
 
 /** Cierra las sesiones que queden en otras pestañas del equipo: su teléfono contaría como conectado. */
@@ -163,7 +295,7 @@ test("cada clínica recibe solo sus llamadas", async ({ browser }) => {
   const tomas = await agent(browser, "Tomás Rey", TOMAS);
   await expect(warning("Clínica Cedro")).toBeHidden();
   await patient.getByRole("button", { name: "Llamar a Clínica Cedro" }).click();
-  await expect(phone(tomas).getByText("Marcó el 8002 Clínica Cedro")).toBeVisible();
+  await expect(phone(tomas).getByText("Llamó a Clínica Cedro")).toBeVisible();
   await expect(phone(lucia).getByText(/Teléfono listo/)).toBeVisible();
   await phone(tomas).getByRole("button", { name: "Contestar" }).click();
   await Promise.all([hears(patient, TOMAS), hears(tomas, PATIENT)]);
@@ -188,7 +320,7 @@ test("una llamada se pasa a otra clínica con el buscador", async ({ browser }) 
   await phone(lucia).getByRole("button", { name: "Otra clínica" }).click();
   await lucia.keyboard.type("cedro");
   await phone(lucia).getByRole("button", { name: "Pasar a Tomás Rey", exact: true }).click();
-  await expect(phone(tomas).getByText("Marcó el 8001 Clínica Jacaranda")).toBeVisible();
+  await expect(phone(tomas).getByText("Llamó a Clínica Jacaranda")).toBeVisible();
   await phone(tomas).getByRole("button", { name: "Contestar" }).click();
   await Promise.all([hears(patient, TOMAS), hears(tomas, PATIENT)]);
   await patient.getByRole("button", { name: "Colgar" }).click();
@@ -202,7 +334,9 @@ test("si nadie contesta, el mensaje de voz llega a la bandeja y se puede escucha
   ]);
   await callClinic(patient);
   await expect(phone(lucia).getByText("Llama Ana Ejemplo")).toBeVisible();
-  await expect(patient.getByText("En llamada.")).toBeVisible({ timeout: 30_000 });
+  // Quien llama ve que le ha contestado el buzón, no una persona.
+  await expect(patient.getByText("Dejando un mensaje.")).toBeVisible({ timeout: 30_000 });
+  await expect(patient.getByText("En llamada.")).toHaveCount(0);
   // Primero oye el aviso, que dura unos 17 segundos; después graba.
   await expect.poll(() => heard(patient)).toBeGreaterThan(0);
   await patient.waitForTimeout(22_000);
@@ -215,6 +349,17 @@ test("si nadie contesta, el mensaje de voz llega a la bandeja y se puede escucha
     return element.duration;
   });
   expect(seconds).toBeGreaterThan(2);
+
+  // La clínica recibe un correo que no dice quién llamó, y el mensaje queda también en la ficha.
+  const emails: { subject: string; body: string }[] = await (await lucia.request.get("/api/demo/emails")).json();
+  expect(emails.map(({ subject }) => subject)).toEqual(["Mensaje de voz nuevo en Clínica Jacaranda"]);
+  expect(emails[0]!.body).not.toContain("Ana");
+  await goTo(lucia, "Contactos");
+  await lucia.getByRole("button", { name: "Ver el historial de Ana Ejemplo" }).click();
+  const filed = lucia.getByRole("list", { name: "Historial de Ana Ejemplo" }).getByLabel(/^Mensaje de voz de Ana Ejemplo, /);
+  await expect(filed).toBeVisible();
+  await expect(filed).toBeInViewport({ ratio: 1 });
+  await checkPage(lucia);
 });
 
 test("las llamadas funcionan con la aplicación apagada y aparecen al volver", async ({ browser, request }) => {
@@ -260,8 +405,11 @@ test("con dos pestañas suenan las dos, y cerrar la que habla no deja al pacient
   await second.goto("/");
   await expect(phone(second).getByText(/Teléfono listo/)).toBeVisible();
   // Nadie ha pulsado todavía en esta pestaña: el navegador no dejaría sonar el timbre.
-  const soundHint = phone(second).getByText(/para que pueda sonar el timbre/);
+  const soundHint = phone(second).getByText(/El timbre está apagado/);
   await expect(soundHint).toBeVisible();
+  // La banda lo dice con un botón, sin cambiar de altura.
+  await expect(phone(second).getByRole("button", { name: "Activar el timbre" })).toBeVisible();
+  expect((await phone(second).boundingBox())!.height).toBe((await phone(first).boundingBox())!.height);
 
   await callClinic(patient);
   for (const page of [first, second]) await expect(phone(page).getByText("Llama Ana Ejemplo")).toBeVisible();
@@ -280,18 +428,70 @@ test("con dos pestañas suenan las dos, y cerrar la que habla no deja al pacient
 });
 
 /** Cambia el horario de Clínica Jacaranda y espera a que la centralita lo tenga. */
-async function setClinic(page: Page, changes: { closed_days?: string[]; menu?: boolean; record?: boolean }, state: string) {
+async function setClinic(page: Page, changes: { closed_days?: string[]; menu?: boolean; record?: boolean; forward_unanswered_to?: string; forward_closed_to?: string }, state: string) {
   const clinics = await (await page.request.get("/api/clinics")).json();
-  const { id, days, closed_days, menu, record } = clinics.find(({ number }: { number: string }) => number === "8001");
-  const saved = await page.request.put(`/api/clinics/${id}`, { data: { days, closed_days, menu, record, ...changes } });
+  const { id, days, closed_days, menu, record, modules } = clinics.find(({ number }: { number: string }) => number === "8001");
+  const saved = await page.request.put(`/api/clinics/${id}`, { data: { days, closed_days, menu, record, modules, ...changes } });
   expect(saved.ok()).toBe(true);
   await lineIs(state);
 }
 
+test("hablando con un paciente se le agenda la cita, y la llamada queda como agendada", async ({ browser }) => {
+  test.setTimeout(90_000);
+  const elena = await owner(browser);
+  await goTo(elena, "Ajustes");
+  await elena.getByRole("main").getByRole("checkbox", { name: "Citas" }).check();
+  await saveSettings(elena.getByRole("main"), "funciones");
+  const [patient, lucia] = await Promise.all([open(browser, PATIENT, "/paciente"), agent(browser, "Lucía Ferrer", LUCIA)]);
+
+  await callClinic(patient);
+  await phone(lucia).getByRole("button", { name: "Contestar" }).click();
+  await expect(phone(lucia).getByText("Hablando con Ana Ejemplo")).toBeVisible();
+  const file = lucia.getByRole("region", { name: "Ficha de Ana Ejemplo" });
+  await expect(file).toBeVisible();
+  await phone(lucia).getByRole("button", { name: "Agendar cita" }).click();
+  // La llamada sigue y no se sale de «Por llamar»: la cita se escribe dentro de la ficha de quien llama.
+  await expect(lucia.getByRole("heading", { level: 1, name: "Por llamar" })).toBeVisible();
+  const form = file.getByRole("form", { name: "Nueva cita" });
+  await expect(form.getByRole("group", { name: "Paciente" })).toContainText("Ana Ejemplo");
+  await expect(form.getByText("Queda unida a la llamada: contará como agendada.")).toBeVisible();
+  await expect(file.getByRole("region", { name: "Historial" })).toBeVisible();
+  await checkPage(lucia);
+  await form.getByLabel("Hora").fill("11:00");
+  await form.getByLabel("Con quién").fill("Dra. Ruiz");
+  await form.getByRole("button", { name: "Agendar", exact: true }).click();
+  await expect(file.getByText(/^Cita agendada: Ana Ejemplo, .*, 11:00\./)).toBeVisible();
+  // Agendada, vuelve a donde estaba: la ficha con sus botones, la misma sección y la llamada en marcha.
+  await expect(form).toHaveCount(0);
+  await expect(file.getByText("Próxima cita").locator("+ dd")).toContainText("11:00");
+  await expect(lucia.getByRole("heading", { level: 1, name: "Por llamar" })).toBeVisible();
+  await expect(phone(lucia).getByText("Hablando con Ana Ejemplo")).toBeVisible();
+  await checkPage(lucia);
+
+  // Desde otra sección tampoco se sale: el formulario se abre encima de lo que se estaba mirando.
+  await goTo(lucia, "Llamadas");
+  await phone(lucia).getByRole("button", { name: "Agendar cita" }).click();
+  const above = lucia.getByRole("region", { name: "Agendar cita" }).getByRole("form", { name: "Nueva cita" });
+  await expect(above.getByRole("group", { name: "Paciente" })).toContainText("Ana Ejemplo");
+  await expect(lucia.getByRole("heading", { level: 1, name: "Llamadas" })).toBeVisible();
+  await checkPage(lucia);
+  await above.getByRole("button", { name: "Seguir sin agendar" }).click();
+  await expect(above).toHaveCount(0);
+  await expect(lucia.getByRole("heading", { level: 1, name: "Llamadas" })).toBeVisible();
+  await expect(phone(lucia).getByText("Hablando con Ana Ejemplo")).toBeVisible();
+  await patient.getByRole("button", { name: "Colgar" }).click();
+  await expect(phone(lucia).getByText(/Teléfono listo/)).toBeVisible();
+
+  await goTo(lucia, "Llamadas");
+  const calls = lucia.getByRole("region", { name: "Llamadas", exact: true }).getByRole("row");
+  await expect(calls.nth(1)).toContainText("Cita agendada");
+});
+
 /** Espera a que la centralita tenga así el número de Clínica Jacaranda. */
 async function lineIs(state: string) {
   const args = ["compose", "exec", "-T", "centralita", "sh", "/usr/local/bin/estado.sh", "8001"];
-  await expect.poll(() => execFileSync("docker", args, { cwd: "..", encoding: "utf8" })).toBe(state);
+  // Al final va el teléfono de guardia, que en estas pruebas no hay.
+  await expect.poll(() => execFileSync("docker", args, { cwd: "..", encoding: "utf8" })).toBe(`${state},`);
 }
 
 test("con la clínica cerrada no suena ningún puesto y la llamada queda en la bandeja", async ({ browser }) => {
@@ -300,7 +500,7 @@ test("con la clínica cerrada no suena ningún puesto y la llamada queda en la b
     open(browser, PATIENT, "/paciente"),
     agent(browser, "Marcos Vidal", MARCOS),
   ]);
-  await setClinic(marcos, { closed_days: ["2026-12-16"] }, "cerrada,0");
+  await setClinic(marcos, { closed_days: ["2026-12-16"] }, "cerrada,0,,,101-102,103");
   await callClinic(patient);
   // Se oye el aviso, y el teléfono de recepción sigue en calma.
   await expect.poll(() => heard(patient), { timeout: 15_000 }).toBeGreaterThan(0);
@@ -317,11 +517,11 @@ test("con el menú, quien marca facturación llega a Elena y quien no marca, a r
     agent(browser, "Marcos Vidal", MARCOS),
     agent(browser, "Elena Duarte", LUCIA),
   ]);
-  await setClinic(marcos, { menu: true }, "menu,0");
+  await setClinic(marcos, { menu: true }, "menu,0,,,101-102,103");
   await callClinic(patient);
   await patient.getByRole("group", { name: "Teclado" }).getByRole("button", { name: "2", exact: true }).click();
   await expect(phone(elena).getByText("Llama Ana Ejemplo")).toBeVisible({ timeout: 10_000 });
-  await expect(phone(elena).getByText(/Marcó el 8001.*Facturación/)).toBeVisible();
+  await expect(phone(elena).getByText(/Llamó a Clínica Jacaranda.*Facturación/)).toBeVisible();
   await expect(phone(marcos).getByText(/Teléfono listo/)).toBeVisible();
   await phone(elena).getByRole("button", { name: "Contestar" }).click();
   await Promise.all([hears(patient, LUCIA), hears(elena, PATIENT)]);
@@ -339,7 +539,7 @@ test("con la grabación activada se avisa antes, y después se puede escuchar lo
     open(browser, PATIENT, "/paciente"),
     agent(browser, "Marcos Vidal", MARCOS),
   ]);
-  await setClinic(marcos, { record: true }, "abierta,1");
+  await setClinic(marcos, { record: true }, "abierta,1,,,101-102,103");
   await callClinic(patient);
   // Primero el aviso; solo después suena en recepción.
   await expect.poll(() => heard(patient), { timeout: 10_000 }).toBeGreaterThan(0);
@@ -391,6 +591,15 @@ test("con la grabación activada se avisa antes, y después se puede escuchar lo
   const address = await recording.evaluate((element: HTMLAudioElement) => element.src);
   expect((await (await marcos.request.get(address)).body()).subarray(0, 4).toString()).toBe("RIFF");
   await checkPage(marcos);
+
+  // También se escucha desde la ficha del paciente.
+  await marcos.unroute("**/api/calls");
+  await goTo(marcos, "Contactos");
+  await marcos.getByRole("button", { name: "Ver el historial de Ana Ejemplo" }).click();
+  const filed = marcos.getByRole("list", { name: "Historial de Ana Ejemplo" }).getByLabel(/^Grabación de Ana Ejemplo, /);
+  await expect(filed).toBeVisible();
+  expect((await (await marcos.request.get(await filed.evaluate((element: HTMLAudioElement) => element.src))).body()).subarray(0, 4).toString()).toBe("RIFF");
+  await checkPage(marcos);
 });
 
 test("si la centralita se reinicia en plena llamada, el paciente queda en la bandeja", async ({ browser }) => {
@@ -404,8 +613,9 @@ test("si la centralita se reinicia en plena llamada, el paciente queda en la ban
   // Como una caída de verdad: sin tiempo para anotar el final.
   execFileSync("docker", ["compose", "kill", "centralita"], { cwd: "..", stdio: "pipe" });
   execFileSync("docker", ["compose", "up", "--detach", "--wait", "centralita"], { cwd: "..", stdio: "pipe" });
-  await expect(lucia.getByRole("button", { name: "Tomar la llamada de Ana Ejemplo" })).toBeVisible({ timeout: 15_000 });
-  await expect(phone(lucia).getByText(/Teléfono listo/)).toBeVisible({ timeout: 15_000 });
+  // Con toda la batería en marcha, el equipo tarda más en volver a levantar la centralita.
+  await expect(lucia.getByRole("button", { name: "Tomar la llamada de Ana Ejemplo" })).toBeVisible({ timeout: 45_000 });
+  await expect(phone(lucia).getByText(/Teléfono listo/)).toBeVisible({ timeout: 45_000 });
 });
 
 test("si la centralita rechaza al teléfono mientras arranca, vuelve a intentarlo solo", async ({ page }) => {
@@ -438,4 +648,107 @@ test("si la centralita ni contesta ni rechaza, el teléfono no se queda esperand
   await page.getByRole("button", { name: "Lucía Ferrer" }).click();
   await expect(phone(page).getByText(/Teléfono listo/)).toBeVisible({ timeout: 12_000 });
   expect(attempts).toBe(2);
+});
+
+test("si en la clínica nadie contesta, la llamada suena en la otra antes de ir al buzón", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const [patient, elena, tomas] = await Promise.all([
+    open(browser, PATIENT, "/paciente"),
+    owner(browser),
+    agent(browser, "Tomás Rey", TOMAS),
+  ]);
+  const clinics: { number: string | null; forward_options: { id: string; name: string }[] }[] = await (await elena.request.get("/api/clinics")).json();
+  const cedro = clinics.find(({ number }) => number === "8001")!.forward_options.find(({ name }) => name === "Clínica Cedro")!.id;
+  await setClinic(elena, { forward_unanswered_to: cedro }, "abierta,0,8002,,101-102,103");
+
+  await callClinic(patient);
+  // En Jacaranda no hay nadie en su puesto: a los quince segundos pasa a sonar en Cedro.
+  await expect(phone(tomas).getByText("Llamó a Clínica Jacaranda")).toBeVisible({ timeout: 30_000 });
+  await phone(tomas).getByRole("button", { name: "Contestar" }).click();
+  await Promise.all([hears(patient, TOMAS), hears(tomas, PATIENT)]);
+  await patient.getByRole("button", { name: "Colgar" }).click();
+
+  // La llamada sigue siendo de la clínica a la que se llamó, y su recorrido cuenta el desvío.
+  await goTo(elena, "Llamadas");
+  await elena.getByRole("button", { name: /^Ver el recorrido de la llamada de Ana Ejemplo/ }).click();
+  const path = elena.getByRole("list", { name: "Recorrido" });
+  await expect(path).toContainText("Se desvía a otra clínica");
+  await expect(path).toContainText("Contesta Tomás Rey");
+  await checkPage(elena);
+});
+
+test("con la clínica cerrada y desvío, suena en la otra en vez de ir directa al buzón", async ({ browser }) => {
+  test.setTimeout(90_000);
+  const [patient, elena, tomas] = await Promise.all([
+    open(browser, PATIENT, "/paciente"),
+    owner(browser),
+    agent(browser, "Tomás Rey", TOMAS),
+  ]);
+  const clinics: { number: string | null; forward_options: { id: string; name: string }[] }[] = await (await elena.request.get("/api/clinics")).json();
+  const cedro = clinics.find(({ number }) => number === "8001")!.forward_options[0]!.id;
+  await setClinic(elena, { closed_days: ["2026-12-16"], forward_closed_to: cedro }, "cerrada,0,,8002,101-102,103");
+  await callClinic(patient);
+  await expect(phone(tomas).getByText("Llamó a Clínica Jacaranda")).toBeVisible({ timeout: 15_000 });
+  await phone(tomas).getByRole("button", { name: "Contestar" }).click();
+  await Promise.all([hears(patient, TOMAS), hears(tomas, PATIENT)]);
+  await patient.getByRole("button", { name: "Colgar" }).click();
+});
+
+/** Enchufa un teléfono SIP corriente, sin navegador, como el aparato de mesa de Marcos (extensión 102). */
+function deskPhone(env: Record<string, string> = {}) {
+  unplugDeskPhone();
+  const vars = Object.entries(env).flatMap(([name, value]) => ["-e", `${name}=${value}`]);
+  execFileSync("docker", ["compose", "--profile", "aparato", "run", "--build", "--detach", "--rm", "--name", "rc-aparato", ...vars, "aparato"], { cwd: "..", stdio: "pipe" });
+}
+
+function unplugDeskPhone() {
+  try {
+    execFileSync("docker", ["rm", "--force", "rc-aparato"], { stdio: "pipe" });
+  } catch {
+    // No estaba enchufado.
+  }
+}
+
+test.afterAll(unplugDeskPhone);
+
+test("un teléfono de mesa suena con las llamadas de su clínica y lo que contesta queda a nombre de su puesto", async ({ browser }) => {
+  test.setTimeout(200_000);
+  signEveryoneOut();
+  const patient = await open(browser, PATIENT, "/paciente");
+  deskPhone();
+  // Nadie tiene la aplicación abierta: la clínica está atendida solo por el aparato.
+  await expect(patient.getByText("Clínica Jacaranda: no hay nadie conectado")).toBeHidden({ timeout: 75_000 });
+  await callClinic(patient);
+  await hears(patient, MARCOS);
+  await patient.getByRole("button", { name: "Colgar" }).click();
+
+  const lucia = await agent(browser, "Lucía Ferrer", LUCIA);
+  // Sus compañeros lo ven disponible aunque no tenga la aplicación abierta.
+  // Chrome frena los temporizadores de una pestaña en segundo plano: el aviso puede tardar.
+  await expect(phone(lucia).getByRole("button", { name: /Marcos Vidal/ })).toBeEnabled({ timeout: 75_000 });
+  await goTo(lucia, "Llamadas");
+  await lucia.getByRole("button", { name: /^Ver el recorrido de la llamada de Ana Ejemplo/ }).click();
+  await expect(lucia.getByRole("list", { name: "Recorrido" })).toContainText("Contesta Marcos Vidal");
+});
+
+test("desde un teléfono de mesa se marca sin el signo y el paciente ve el número de la clínica", async ({ browser }) => {
+  test.setTimeout(90_000);
+  const [patient, lucia] = await Promise.all([
+    open(browser, PATIENT, "/paciente"),
+    agent(browser, "Lucía Ferrer", LUCIA),
+  ]);
+  deskPhone({ LLAMAR: "7135550100" });
+  await expect(patient.getByText("Llama Clínica Jacaranda")).toBeVisible({ timeout: 30_000 });
+  await patient.getByRole("button", { name: "Contestar" }).click();
+  await hears(patient, MARCOS);
+  await patient.getByRole("button", { name: "Colgar" }).click();
+  // La centralita lo anota a nombre de quien tiene ese puesto.
+  // La centralita tarda unos segundos en anotar el final: se vuelve a abrir el historial hasta verlo.
+  await goTo(lucia, "Contactos");
+  await expect(async () => {
+    await lucia.reload();
+    await lucia.getByRole("button", { name: "Ver el historial de Ana Ejemplo" }).click();
+    const history = lucia.getByRole("list", { name: "Historial de Ana Ejemplo" }).getByRole("listitem");
+    await expect(history.first()).toContainText("Marcos Vidal marcó desde aquí", { timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
 });

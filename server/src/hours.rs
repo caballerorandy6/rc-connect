@@ -10,6 +10,9 @@ use uuid::Uuid;
 /// Hasta cuándo se mira para encontrar la próxima apertura, y cuánto horario recibe la centralita.
 pub const DAYS_AHEAD: u64 = 60;
 
+/// Las citas se proponen en cuartos de hora.
+const SLOT_SECONDS: i64 = 15 * 60;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shift {
     pub opens: NaiveTime,
@@ -73,6 +76,14 @@ impl Week {
             return Some(at);
         }
         self.spans(at).first().map(|(opens, _)| at.max(*opens))
+    }
+
+    /// La hora que se propone para una cita nueva: el siguiente cuarto de hora con la clínica abierta.
+    /// Si ya cerró, la apertura del siguiente día que abre. Sin horario, el siguiente cuarto de hora.
+    pub fn next_slot(&self, from: DateTime<Utc>) -> DateTime<Utc> {
+        let quarter = (from.timestamp().div_euclid(SLOT_SECONDS) + 1) * SLOT_SECONDS;
+        let slot = DateTime::from_timestamp(quarter, 0).unwrap_or(from);
+        self.next_open(slot).unwrap_or(slot)
     }
 }
 
@@ -162,6 +173,36 @@ mod tests {
         ] {
             assert_eq!(week.next_open(from), Some(opens), "{from}");
         }
+    }
+
+    #[test]
+    fn propone_el_siguiente_cuarto_de_hora_con_la_clinica_abierta() {
+        let week = week();
+        let minute = |month, day, hour, minute| at(month, day, hour) + TimeDelta::minutes(minute);
+        for (from, slot) in [
+            // A las 12:14 se propone las 12:15, no las 09:00 que ya pasaron.
+            (minute(12, 16, 12, 14), minute(12, 16, 12, 15)),
+            // En punto, el cuarto siguiente: la hora de ahora ya no sirve.
+            (minute(12, 16, 12, 15), minute(12, 16, 12, 30)),
+            (minute(12, 16, 12, 46), at(12, 16, 13)),
+            // Antes de abrir, a primera hora.
+            (at(12, 16, 6), at(12, 16, 8)),
+            // El último cuarto del día ya es la hora de cerrar: al día siguiente.
+            (minute(12, 16, 17, 50), at(12, 17, 8)),
+            // Del sábado por la tarde al lunes, y con festivo por medio al sábado.
+            (at(12, 19, 15), at(12, 21, 8)),
+            (at(12, 24, 20), at(12, 26, 8)),
+        ] {
+            assert_eq!(week.next_slot(from), slot, "{from}");
+        }
+        let always = Week {
+            days: [None; 7],
+            ..week
+        };
+        assert_eq!(
+            always.next_slot(minute(12, 20, 3, 1)),
+            minute(12, 20, 3, 15)
+        );
     }
 
     #[test]

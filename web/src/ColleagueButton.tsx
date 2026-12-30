@@ -20,7 +20,7 @@ export function ColleagueButton({ name, verb, presence = "free", locale, onClick
       disabled={state !== null}
       onClick={onClick}
     >
-      <span className="heard">{verb}</span> {name} {state && <small>({state})</small>}
+      <span className="heard">{verb}</span> <span className="colleague-name">{name}</span> {state && <small>({state})</small>}
     </button>
   );
 }

@@ -5,15 +5,19 @@ import { pastEvents } from "./pastEvents";
 
 const FIRST = 4;
 const LIVE_MS = 3000;
+/** Lo que tarda la aplicación en leer lo que anota la centralita al colgar. */
+const SETTLE_MS = 1500;
 
 interface HistoryProps {
   task: Schemas["Task"];
   /** Hay una acción en marcha: al terminar, el historial tiene una línea más. */
   busy: boolean;
   locale: Locale;
+  /** Cuántas llamadas ha terminado esta persona en su teléfono: cada una puede añadir una línea. */
+  callsEnded?: number;
 }
 
-export function History({ task, busy, locale }: HistoryProps) {
+export function History({ task, busy, locale, callsEnded = 0 }: HistoryProps) {
   const [detail, setDetail] = useState<Schemas["TaskDetail"] | null>(null);
   const [failed, setFailed] = useState(false);
   const [all, setAll] = useState(false);
@@ -34,12 +38,13 @@ export function History({ task, busy, locale }: HistoryProps) {
       // Mientras la persona está llamando, se mira hasta saber cómo acabó.
       if (data?.other_calls.some((call) => call.outcome === "in_progress")) timer = setTimeout(() => void load(), LIVE_MS);
     };
-    void load();
+    if (callsEnded > 0) timer = setTimeout(() => void load(), SETTLE_MS);
+    else void load();
     return () => {
       current = false;
       clearTimeout(timer);
     };
-  }, [id, assignee, outcome, calls, busy]);
+  }, [id, assignee, outcome, calls, busy, callsEnded]);
 
   const events = detail ? pastEvents(detail, locale) : [];
   const shown = all ? events : events.slice(0, FIRST);

@@ -152,3 +152,31 @@ async fn la_pagina_solo_puede_avisar_de_errores_a_la_direccion_configurada(pool:
         );
     }
 }
+
+#[sqlx::test]
+async fn cada_respuesta_dice_la_version_de_la_pagina_y_la_pagina_no_se_guarda(pool: PgPool) {
+    let dir = std::env::temp_dir().join(format!("rc-connect-{}-version", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("index.html"), "<!doctype html>").unwrap();
+    std::fs::write(dir.join("version.txt"), "abc123\n").unwrap();
+    let get = async |app: &Router, path: &str| {
+        let request = Request::builder().uri(path).body(Body::empty()).unwrap();
+        app.clone().oneshot(request).await.unwrap()
+    };
+
+    let app = routes::app(pool.clone(), true, None, None, &dir);
+    let health = get(&app, "/api/health").await;
+    assert_eq!(health.headers()["x-app-version"], "abc123");
+    assert_eq!(health.headers()["cache-control"], "no-store");
+    // Cualquier dirección de la aplicación devuelve la página, y siempre se vuelve a pedir.
+    for path in ["/", "/llamadas"] {
+        let page = get(&app, path).await;
+        assert_eq!(page.status(), StatusCode::OK, "{path}");
+        assert_eq!(page.headers()["cache-control"], "no-cache", "{path}");
+    }
+
+    // Sin página compilada no hay versión que anunciar.
+    let health = get(&demo_app(pool), "/api/health").await;
+    assert!(!health.headers().contains_key("x-app-version"));
+    std::fs::remove_dir_all(dir).unwrap();
+}

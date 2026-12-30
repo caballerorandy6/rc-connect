@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { checkPage, enterAs, goTo } from "./helpers";
+import { checkPage, enterAs, goTo, tableRows } from "./helpers";
 
 const copy = {
-  es: { button: "Español", title: "Control de la demo", advance: "Avanzar 5 minutos", reset: "Volver al inicio", done: "La demo ha vuelto al inicio.", count: "17 sedes" },
-  en: { button: "English", title: "Demo controls", advance: "Advance 5 minutes", reset: "Back to the start", done: "The demo is back at the start.", count: "17 locations" },
+  es: { button: "Español", title: "Control de la demo", advance: "Avanzar 5 minutos", reset: "Volver al inicio", yes: "Sí, volver al inicio", no: "No, dejarla como está", done: "La demo ha vuelto al inicio.", count: "17 sedes" },
+  en: { button: "English", title: "Demo controls", advance: "Advance 5 minutes", reset: "Back to the start", yes: "Yes, back to the start", no: "No, leave it as it is", done: "The demo is back at the start.", count: "17 locations" },
 };
 
 test.beforeEach(async ({ request }) => {
@@ -27,7 +27,14 @@ for (const [locale, text] of Object.entries(copy)) {
     await expect(page.getByRole("heading", { level: 1, name: text.title })).toBeVisible();
     await expect(time).toHaveAttribute("datetime", "2026-12-16T15:05:00Z");
 
-    await page.getByRole("button", { name: text.reset }).click();
+    // Volver al inicio borra lo hecho: pregunta en la página, y decir que no lo deja todo como estaba.
+    await page.getByRole("button", { name: text.reset, exact: true }).click();
+    await expect(page.getByRole("button", { name: text.no })).toBeFocused();
+    await checkPage(page);
+    await page.getByRole("button", { name: text.no }).click();
+    await expect(time).toHaveAttribute("datetime", "2026-12-16T15:05:00Z");
+    await page.getByRole("button", { name: text.reset, exact: true }).click();
+    await page.getByRole("button", { name: text.yes }).click();
     await expect(page.getByText(text.done)).toBeVisible();
     await expect(time).toHaveAttribute("datetime", "2026-12-16T15:00:00Z");
 
@@ -63,7 +70,7 @@ test("cada llamada simulada aparece en su sede con su resultado", async ({ page 
 
   await enterAs(page, "Lucía Ferrer");
   await goTo(page, "Llamadas");
-  const rows = page.getByRole("region", { name: "Llamadas" }).getByRole("row");
+  const rows = tableRows(page.getByRole("region", { name: "Llamadas" }));
   await expect(rows).toHaveCount(8);
   // La más reciente va primero.
   await expect(rows.nth(1)).toContainText("Contacto sin confirmar");

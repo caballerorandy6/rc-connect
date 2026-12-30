@@ -125,3 +125,120 @@ async fn quien_pide_no_recibir_mensajes_no_recibe_mas(pool: PgPool) {
     }
     assert_eq!(write(&"ñ".repeat(480)).await, StatusCode::NO_CONTENT);
 }
+
+async fn thread_of(pool: &PgPool, phone: &str) -> String {
+    let id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM contacts WHERE phone = $1")
+        .bind(phone)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    format!("/api/contacts/{id}/messages")
+}
+
+async fn arrive(pool: &PgPool, dialed: &str, from: &str, text: &str) -> bool {
+    let mut tx = pool.begin().await.unwrap();
+    let taken = rc_connect::texting::receive(&mut tx, dialed, from, text, None)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    taken
+}
+
+#[sqlx::test]
+async fn sin_la_aprobacion_de_las_operadoras_la_clinica_recibe_pero_no_envia(pool: PgPool) {
+    let app = demo(&pool).await;
+    let marcos = login(&app, "marcos").await;
+    let (_, clinics) = get(&app, &marcos, "/api/clinics").await;
+    let registered: Vec<_> = clinics
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|clinic| {
+            (
+                clinic["location"].as_str().unwrap(),
+                clinic["sms_number"].as_str().unwrap(),
+                clinic["sms_registration"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        registered,
+        [
+            ("Clínica Jacaranda", "+12815550101", "approved"),
+            ("Clínica Magnolia", "+12815550102", "pending")
+        ]
+    );
+    let phone: String = sqlx::query_scalar(
+        "SELECT c.phone FROM contacts c JOIN locations l ON l.id = c.location_id
+         WHERE l.name = 'Clínica Magnolia' ORDER BY c.id LIMIT 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let path = thread_of(&pool, &phone).await;
+    let hello = json!({ "body": "Hola" });
+    assert_eq!(
+        post(&app, &marcos, &path, hello.clone()).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert!(arrive(&pool, "+12815550102", &phone, "¿Tienen cita mañana?").await);
+    let (_, thread) = post(&app, &marcos, &format!("{path}/open"), json!({})).await;
+    assert_eq!(thread["can_send"], false);
+    assert_eq!(thread["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(thread["messages"][0]["status"], "received");
+
+    let (_, thread) = post(
+        &app,
+        &marcos,
+        &format!("{}/open", ana(&pool).await),
+        json!({}),
+    )
+    .await;
+    assert_eq!(thread["can_send"], true);
+}
+
+#[sqlx::test]
+async fn lo_que_no_llega_queda_marcado_y_quien_escribe_sin_ficha_queda_apuntado(pool: PgPool) {
+    let app = demo(&pool).await;
+    let lucia = login(&app, "lucia").await;
+    let hello = json!({ "body": "Hola" });
+    let mut statuses = Vec::new();
+    // El segundo teléfono es un fijo en la demo.
+    for phone in ["+17135550100", "+17135550101"] {
+        let path = thread_of(&pool, phone).await;
+        assert_eq!(
+            post(&app, &lucia, &path, hello.clone()).await.0,
+            StatusCode::NO_CONTENT
+        );
+        let (_, thread) = post(&app, &lucia, &format!("{path}/open"), json!({})).await;
+        statuses.push(thread["messages"][0]["status"].clone());
+    }
+    assert_eq!(statuses, [json!("delivered"), json!("failed")]);
+
+    assert!(arrive(&pool, "+12815550101", "+17135559999", "Quiero una cita").await);
+    assert!(arrive(&pool, "+12815550101", "+17135559999", "Soy Rosa").await);
+    assert!(!arrive(&pool, "+19995550000", "+17135559999", "Hola").await);
+    let (_, list) = get(&app, &lucia, "/api/conversations").await;
+    let new = &list[0];
+    assert_eq!(
+        (
+            &new["contact"],
+            &new["phone"],
+            &new["unread"],
+            &new["last_text"]
+        ),
+        (
+            &json!("+17135559999"),
+            &json!("+17135559999"),
+            &json!(2),
+            &json!("Soy Rosa")
+        )
+    );
+    // Una sola ficha para ese número, y solo en la clínica a la que escribió.
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM contacts WHERE phone = '+17135559999'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(count, 1);
+}

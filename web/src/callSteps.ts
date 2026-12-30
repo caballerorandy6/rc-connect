@@ -21,6 +21,8 @@ export function callSteps({ events, answers, campaign }: Detail, locale: Locale)
         return campaign ? t.startedFrom(campaign) : t.started;
       case "closed":
         return t.closed;
+      case "forwarded":
+        return t.forwarded;
       case "menu_chosen":
         return t.chose(topics[event.topic]);
       case "ringing": {

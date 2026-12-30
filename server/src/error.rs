@@ -27,9 +27,18 @@ pub enum AppError {
     TooManyAttempts,
     #[error("tu rol no permite ver esto")]
     Forbidden,
+    /// La contraseña es correcta, pero la cuenta pide además el código del móvil.
+    #[error("falta el código de verificación")]
+    CodeNeeded,
+    /// La pantalla está bloqueada: hay que poner la contraseña.
+    #[error("la pantalla está bloqueada")]
+    Locked,
     /// También cuando existe pero es de otra sede o empresa: no se confirma su existencia.
     #[error("no encontrado")]
     NotFound,
+    /// Ya existe una igual. Se guarda si quien la pide dice que lo sabe.
+    #[error("ese paciente ya tiene una cita a esa hora")]
+    Duplicate,
     #[error("{0}")]
     Invalid(&'static str),
     #[error(transparent)]
@@ -48,8 +57,11 @@ impl IntoResponse for AppError {
             Self::Unauthorized | Self::BadCredentials => StatusCode::UNAUTHORIZED,
             Self::TooManyAttempts => StatusCode::TOO_MANY_REQUESTS,
             Self::Forbidden => StatusCode::FORBIDDEN,
+            Self::Locked => StatusCode::LOCKED,
+            Self::CodeNeeded => StatusCode::PRECONDITION_REQUIRED,
             Self::NotFound => StatusCode::NOT_FOUND,
-            Self::Refused(Refusal::Taken | Refusal::NotYours | Refusal::Closed) => {
+            Self::Duplicate
+            | Self::Refused(Refusal::Taken | Refusal::NotYours | Refusal::Closed) => {
                 StatusCode::CONFLICT
             }
             Self::Refused(Refusal::BadDate | Refusal::BadText)

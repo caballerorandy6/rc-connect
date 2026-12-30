@@ -39,6 +39,10 @@
   --hold: #f7e9c3;
 
   --radius: 0.5rem;
+  /* Tres anchos y ninguno más: las tablas y las listas ocupan lo que hay; lo que se lee o se rellena, 40rem;
+     la contraseña y el bloqueo, 34rem. */
+  --reading: 40rem;
+  --access: 34rem;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
   --focus: var(--ink);
 
@@ -161,9 +165,16 @@ main:focus {
 .head {
   position: sticky;
   top: 0;
+  display: flex;
+  flex-direction: column;
   grid-area: head;
   align-self: start;
   padding: 1rem 0.75rem;
+}
+
+/* El menú ocupa lo que deja la cuenta: si no cabe, se desliza su lista y la cuenta sigue a la vista. */
+.app:not(.outside) .head {
+  max-height: calc(100dvh - var(--foot, 14rem));
 }
 
 .foot {
@@ -177,6 +188,23 @@ main:focus {
 .body {
   grid-area: body;
   min-width: 0;
+}
+
+/* Encima de todo y sin tapar nada: informa, no interrumpe. */
+.update {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1rem;
+  padding: 0.25rem 1.5rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--quiet);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.update:not(:has(button)) {
+  padding-block: 0.875rem;
 }
 
 main {
@@ -221,9 +249,74 @@ main {
 }
 
 .sections {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-height: 0;
+  margin-top: 1.25rem;
+}
+
+/* «Por llamar» no se desliza con las demás: su cuenta está siempre a la vista. */
+.sections .pinned {
+  flex: none;
+}
+
+.sections-scroll {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.sections-list {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.sections-list,
+.sections ul {
   display: grid;
   gap: 0.125rem;
-  margin-top: 1.25rem;
+}
+
+/* El análisis va aparte del trabajo del día, con su nombre. */
+.sections .group {
+  margin-top: 0.5rem;
+  padding: 0.75rem 0.75rem 0.25rem;
+  border-top: 1px solid var(--rail-raised);
+  color: var(--rail-muted);
+  font-size: 0.9375rem;
+  line-height: 1.2;
+}
+
+/* Si queda menú sin ver, el borde se funde con el carril: ahí hay más. */
+.sections-scroll::before,
+.sections-scroll::after {
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0;
+  height: 3rem;
+  opacity: 0;
+  pointer-events: none;
+  content: "";
+  transition: opacity 150ms ease-out;
+}
+
+.sections-scroll::before {
+  top: 0;
+  background: linear-gradient(var(--rail), transparent);
+}
+
+.sections-scroll::after {
+  bottom: 0;
+  background: linear-gradient(transparent, var(--rail));
+}
+
+.sections-scroll[data-more~="start"]::before,
+.sections-scroll[data-more~="end"]::after {
+  opacity: 1;
 }
 
 .sections a {
@@ -295,10 +388,24 @@ main {
   font-weight: 600;
 }
 
+/* El nombre y «Salir» en una línea; debajo, la contraseña y el bloqueo. Cabe igual en los dos idiomas. */
 .person {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 0.5rem;
   margin-top: 0.5rem;
   padding: 0.75rem 0.75rem 0;
   border-top: 1px solid var(--rail-raised);
+}
+
+.person strong {
+  overflow-wrap: anywhere;
+}
+
+.person [role="alert"] {
+  grid-column: 1 / -1;
+  font-size: 0.9375rem;
 }
 
 .person div p {
@@ -308,14 +415,50 @@ main {
 }
 
 .person .action.quiet {
-  width: 100%;
-  margin-top: 0.75rem;
   color: var(--rail-text);
   background: var(--rail-raised);
+  white-space: nowrap;
 }
 
-.person .action.quiet:hover {
+/* Con :enabled, para ganar al botón tranquilo de las páginas claras: si no, queda texto claro sobre gris claro. */
+.person .action.quiet:hover:enabled,
+.person .action.quiet:active:enabled {
   background: #363943;
+}
+
+/* Cambiar la contraseña y bloquear la pantalla, en la misma línea y cada uno entero. */
+.person .own {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  justify-content: space-between;
+  gap: 0 0.5rem;
+}
+
+.person .own a,
+.person .own button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  color: var(--rail-muted);
+  background: none;
+  font: inherit;
+  /* Un punto menos: así «Cambiar contraseña» y «Bloquear» caben en la misma línea del carril. */
+  font-size: 0.875rem;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+  cursor: pointer;
+}
+
+.person .own a:hover,
+.person .own a[aria-current],
+.person .own button:hover {
+  color: var(--rail-text);
 }
 
 /* Sin sesión: una sola columna con la marca arriba. */
@@ -481,6 +624,27 @@ main {
   background: var(--hold);
 }
 
+/* El timbre no puede sonar: la banda lo dice con su color, su señal y sus palabras, sin cambiar de altura. */
+.phone.silent {
+  border-color: transparent;
+  background: var(--hold);
+}
+
+/* Quien llama tenía una llamada por devolver. */
+.owed {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-inline-start: 0.75rem;
+  font-weight: 700;
+  vertical-align: bottom;
+}
+
+.owed .icon {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
 .ringing [role="status"],
 .talking [role="status"],
 .held [role="status"] {
@@ -499,16 +663,66 @@ main {
   }
 }
 
+/* Arriba, para que el aviso del número de fuera no descoloque a los compañeros. */
 .team {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+/* Los de la propia clínica: en pantalla grande van sueltos en la fila. */
+.near {
+  display: contents;
+}
+
+/* A la derecha de la segunda fila: la banda no crece aunque el nombre sea largo. */
+.call-extras {
+  display: flex;
+  gap: 0.5rem;
+  margin-inline-start: auto;
+}
+
+.team > span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  margin-inline-end: 0.25rem;
+  font-size: 0.9375rem;
+}
+
+/* Detrás de los compañeros; si no cabe, baja entero a su propia línea. */
+.dial-out {
+  grid-template-columns: auto 11rem auto;
   align-items: center;
   gap: 0.5rem;
 }
 
-.team > span {
-  margin-inline-end: 0.25rem;
+.dial-out label {
   font-size: 0.9375rem;
+  font-weight: 400;
+}
+
+.dial-out input {
+  font-variant-numeric: tabular-nums;
+}
+
+/* En pantalla grande el nombre del campo ya está delante. */
+.dial-out input::placeholder {
+  color: transparent;
+}
+
+/* El aviso ocupa el ancho del campo, sin ensancharlo. */
+.dial-out [role="alert"] {
+  grid-column: 1 / -1;
+  width: 0;
+  min-width: 100%;
+  color: var(--stop);
+  font-size: 0.9375rem;
+}
+
+.dial-out [role="alert"]:empty {
+  display: none;
 }
 
 .colleague {
@@ -710,15 +924,51 @@ main {
   text-decoration-thickness: 2px;
 }
 
+a.link {
+  display: inline-flex;
+  align-items: center;
+  color: inherit;
+  font-weight: 600;
+}
+
 form {
   display: grid;
   gap: 1rem;
 }
 
-label {
+label,
+.field {
   display: grid;
+  align-content: start;
   gap: 0.25rem;
+  min-width: 0;
   font-weight: 600;
+}
+
+.field > label {
+  display: block;
+}
+
+/* Lo que hay que arreglar, pegado a su campo. */
+.field-problem {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.375rem;
+  color: var(--stop);
+  font-size: 0.9375rem;
+  line-height: 1.3;
+  text-wrap: pretty;
+}
+
+.field-problem .icon {
+  width: 1.125rem;
+  height: 1.3em;
+}
+
+[aria-invalid="true"],
+.file-pick:has([aria-invalid="true"]) {
+  border-color: var(--stop);
+  box-shadow: inset 0 0 0 1px var(--stop);
 }
 
 input,
@@ -744,6 +994,108 @@ textarea {
   font-variant-numeric: tabular-nums;
 }
 
+.time-field,
+.date-field input {
+  font-variant-numeric: tabular-nums;
+}
+
+/* El día se escribe; el botón abre el calendario para quien prefiera elegirlo. */
+.date-field {
+  position: relative;
+  font-weight: 400;
+}
+
+.date-field input:not(.date-picker) {
+  padding-inline-end: 3rem;
+}
+
+.date-field button {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  padding: 0;
+  color: var(--muted);
+}
+
+.date-field button:hover {
+  color: var(--ink);
+}
+
+/* No se ve: solo sitúa el calendario debajo del campo. */
+.date-field .date-picker {
+  position: absolute;
+  inset: auto 0 0;
+  height: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Elegir un archivo: el campo de verdad cubre todo el recuadro, transparente. */
+.file-pick {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  padding: 0.3125rem;
+  border: 1px solid #7a8290;
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-weight: 400;
+}
+
+.file-pick:hover {
+  border-color: var(--ink);
+}
+
+.file-pick:has(input:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.file-pick input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  min-height: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.file-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: calc(var(--radius) - 0.125rem);
+  background: var(--quiet);
+  font-weight: 600;
+}
+
+.file-pick:hover .file-button {
+  background: var(--quiet-strong);
+}
+
+.file-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.9375rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-name.chosen {
+  color: var(--ink);
+}
+
 .help {
   max-width: 70ch;
   text-wrap: pretty;
@@ -760,6 +1112,39 @@ textarea {
 
 .error {
   color: var(--stop);
+}
+
+/* Lo que acaba de pasar, bien o mal, se dice en su propio recuadro, con su señal y sus palabras. */
+.message[role]:not(:empty) {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0.625rem 0.875rem 0.625rem 0.75rem;
+  border-radius: var(--radius);
+  color: var(--go-deep);
+  background: #dcefe6;
+  line-height: 1.3;
+  text-wrap: pretty;
+}
+
+.message[role]:not(:empty)::before {
+  flex: none;
+  width: 1.25rem;
+  height: 1.3em;
+  background: currentColor;
+  content: "";
+  mask: url("/icons/check.svg") center / 1.25rem no-repeat;
+}
+
+.message.error[role]:not(:empty) {
+  color: var(--stop-deep);
+  background: #fbe3e0;
+}
+
+.message.error[role]:not(:empty)::before {
+  mask-image: url("/icons/alert.svg");
 }
 
 .notice {
@@ -818,7 +1203,9 @@ textarea {
 
 /* Toda la fila abre la ficha; el nombre es el botón de verdad. */
 .who-called button {
-  min-height: 0;
+  /* Mide 2.75rem de alto sin separar más las líneas de la fila. */
+  min-height: 2.75rem;
+  margin-block: -0.65rem;
   padding: 0;
   border-radius: 0.25rem;
   font-size: 1.1875rem;
@@ -875,6 +1262,16 @@ textarea {
   line-height: 1.25;
 }
 
+.owner .unowned {
+  margin-bottom: 0.25rem;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.row.open .unowned {
+  color: var(--rail-muted);
+}
+
 .row.open .action {
   color: var(--ink);
   background: #fff;
@@ -893,6 +1290,12 @@ textarea {
   border-radius: var(--radius);
   background: var(--surface);
   animation: pull 220ms var(--ease);
+}
+
+/* Tapada por la ficha de quien llama, o guardada en «Más opciones»: sigue ahí, con lo escrito. */
+.file[hidden],
+.choices[hidden] {
+  display: none;
 }
 
 /* La ficha sale de la lista, como una carpeta del archivo. */
@@ -930,6 +1333,12 @@ textarea {
 }
 
 .tel {
+  /* Un toque cómodo sin despegarlo del nombre. */
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  min-height: 2.75rem;
+  margin-block: -0.5rem;
   align-self: start;
   color: inherit;
   font-variant-numeric: tabular-nums;
@@ -978,6 +1387,95 @@ textarea {
   margin-top: 0.75rem;
 }
 
+.work .link {
+  justify-self: start;
+}
+
+/* Lo que casi nunca hace falta espera detrás de un enlace, con su flecha. */
+.work .more::after {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-inline-start: 0.5rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  content: "";
+  transform: translateY(-0.2rem) rotate(45deg);
+  transition: transform 150ms var(--ease);
+}
+
+.work .more[aria-expanded="true"]::after {
+  transform: translateY(0.05rem) rotate(-135deg);
+}
+
+/* En qué punto está la llamada con esta persona: el mismo color y las mismas palabras que la banda. */
+.call-stage {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  min-height: 2.25rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: var(--radius);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.call-stage.talking {
+  color: #fff;
+  background: var(--go-deep);
+}
+
+.call-stage.held {
+  background: var(--hold);
+}
+
+.call-stage.ended {
+  background: var(--quiet);
+  font-variant-numeric: tabular-nums;
+}
+
+.owed-note,
+.file-notes {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius);
+  background: var(--ground);
+}
+
+.owed-note p {
+  font-weight: 600;
+}
+
+.file-notes h3 {
+  color: var(--muted);
+  font-size: 0.9375rem;
+  font-weight: 400;
+}
+
+.file-notes p {
+  text-wrap: pretty;
+}
+
+.caller-file {
+  margin-top: 1rem;
+}
+
+.caller-file .path {
+  margin-top: 0.5rem;
+  padding: 0;
+  background: none;
+}
+
+.caller-file .path li {
+  grid-template-columns: 8.5rem minmax(0, 1fr);
+}
+
+.caller-file .history .empty,
+.caller-file .history > p {
+  margin-top: 0.5rem;
+}
+
 .choices {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1021,8 +1519,11 @@ textarea {
   overflow-wrap: anywhere;
 }
 
+/* Tan alta como un aviso: cuando aparece, la lista no se mueve. */
 .notice-line {
-  min-height: 1.5em;
+  display: grid;
+  align-content: center;
+  min-height: 2.75rem;
   margin-top: 0.25rem;
 }
 
@@ -1036,6 +1537,27 @@ textarea {
 
 .empty .help {
   font-weight: 400;
+}
+
+/* Sobre blanco, el vacío va en el gris del fondo. */
+:is(.file, .handset, .expanded, .settings fieldset) .empty {
+  margin-top: 0;
+  padding: 1rem;
+  background: var(--ground);
+}
+
+.day-log .empty {
+  margin-top: 0.5rem;
+  padding: 1rem;
+}
+
+.actions + :is(.emails, .empty) {
+  max-width: var(--reading);
+  margin-top: 0.75rem;
+}
+
+.help + .empty {
+  margin-top: 0.75rem;
 }
 
 /* ---------- Tablas ---------- */
@@ -1129,12 +1651,16 @@ main > .action {
 }
 
 .import {
-  max-width: 48rem;
+  max-width: var(--reading);
+}
+
+.costs > .action {
+  margin-top: calc(1.45em + 0.25rem);
 }
 
 .costs {
   grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
-  align-items: end;
+  align-items: start;
   max-width: 64rem;
   margin-top: 1.5rem;
 }
@@ -1189,6 +1715,11 @@ main > .action {
 .bubbles .mine span {
   display: block;
   text-align: end;
+}
+
+.bubbles .failed {
+  color: var(--stop);
+  font-weight: 600;
 }
 
 .handset section {
@@ -1274,14 +1805,21 @@ main > .action {
 
 .path li {
   display: grid;
-  grid-template-columns: 7rem minmax(0, 1fr);
-  gap: 0.5rem;
+  /* Cabe «15 sept, 12:00 p.m.» sin pegarse al texto. */
+  grid-template-columns: 9.5rem minmax(0, 1fr);
+  gap: 0.75rem;
   line-height: 1.3;
 }
 
 .path span {
   overflow-wrap: anywhere;
   white-space: normal;
+}
+
+.path audio {
+  grid-column: 2;
+  width: 100%;
+  max-width: 22rem;
 }
 
 .expanded:is(tr) {
@@ -1300,6 +1838,27 @@ main > .action {
 }
 
 @media (max-width: 32rem) {
+  /* En el móvil, el nombre del campo va encima y el número ocupa todo el ancho que deja el botón. */
+  .dial-out {
+    grid-template-columns: minmax(0, 1fr) auto;
+    width: 100%;
+  }
+
+  /* El nombre del campo va dentro, para no gastar una fila: sigue leyéndose con el lector de pantalla. */
+  .dial-out label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .dial-out input::placeholder {
+    color: var(--muted);
+    opacity: 1;
+  }
+
   .day-log > ol > li {
     grid-template-columns: minmax(0, 1fr) auto;
   }
@@ -1320,7 +1879,7 @@ main > .action {
 .settings form {
   display: grid;
   gap: 1.5rem;
-  max-width: 40rem;
+  max-width: var(--reading);
 }
 
 .settings {
@@ -1357,17 +1916,56 @@ main > .action {
   min-height: 2.75rem;
 }
 
+/* La casilla mide 2.75rem aunque se dibuje pequeña: se acierta con el dedo. */
+.check {
+  gap: 0.25rem;
+}
+
 .check input {
   flex: none;
-  width: 1.375rem;
-  min-height: 1.375rem;
+  width: 2.75rem;
+  height: 2.75rem;
+  min-height: 0;
+  margin: 0 0 0 -0.6875rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: url("/icons/box.svg") center / 1.375rem no-repeat;
+  appearance: none;
+  cursor: pointer;
+}
+
+.check input:checked {
+  background-image: url("/icons/box-on.svg");
+}
+
+.check input:focus-visible {
+  outline-offset: -0.5rem;
+}
+
+.check input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .day {
   display: grid;
   grid-template-columns: minmax(8.5rem, 1fr) 8.5rem 1rem 8.5rem;
-  align-items: center;
+  /* Arriba: si una hora trae aviso, las demás no bajan con ella. */
+  align-items: start;
   gap: 0.5rem;
+}
+
+.day .to,
+.day .shut {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+}
+
+.day .shut {
+  justify-content: start;
 }
 
 .day .name::first-letter {
@@ -1405,6 +2003,32 @@ main > .action {
   gap: 0.5rem;
 }
 
+.settings .add > .field {
+  flex: 0 1 14rem;
+}
+
+/* Con un aviso debajo del campo, el botón sigue a la altura del campo. */
+.settings .add:has(.field-problem) {
+  align-items: start;
+}
+
+.settings .add:has(.field-problem) > .action {
+  margin-top: calc(1.45em + 0.25rem);
+}
+
+/* En pantallas estrechas el botón baja entero en vez de partirse en dos líneas. */
+.settings .add.wraps {
+  flex-wrap: wrap;
+}
+
+.settings .add.wraps > .field {
+  flex: 1 1 14rem;
+}
+
+.settings .add.wraps .action {
+  white-space: nowrap;
+}
+
 .settings .save {
   display: flex;
   flex-wrap: wrap;
@@ -1422,12 +2046,12 @@ main > .action {
     grid-column: 1 / -1;
   }
 
-  .day input[type="time"] {
+  .day .time-field {
     padding-inline: 0.5rem;
   }
 
-  .day input::-webkit-calendar-picker-indicator {
-    margin-left: 0;
+  .day .to {
+    min-height: 2.75rem;
   }
 }
 
@@ -1488,6 +2112,43 @@ main > .action {
   margin-top: 1rem;
 }
 
+/* Otra recepcionista puede entrar sin esperar a quien bloqueó. */
+.other-person {
+  display: grid;
+  justify-items: start;
+  align-self: start;
+  gap: 0.5rem;
+}
+
+/* Debajo del cambio de contraseña, en una sola columna. */
+.two-step {
+  max-width: var(--access);
+  margin-top: 2.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line);
+}
+
+.two-step h2 + p {
+  margin-top: 0.5rem;
+}
+
+.two-step form {
+  margin-top: 1rem;
+}
+
+.two-step a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: inherit;
+  text-underline-offset: 0.25em;
+}
+
+.two-step .temporary {
+  margin-block: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
 .clock {
   display: block;
   margin-top: 0.5rem;
@@ -1532,6 +2193,366 @@ article ul {
   font-size: 1.125rem;
 }
 
+/* ---------- Citas ---------- */
+
+/* Al abrirlo desde «No vinieron» se sube hasta él sin que lo tape la banda del teléfono. */
+.agenda > .settings {
+  scroll-margin-top: 10rem;
+}
+
+/* El título y, enfrente, lo primero que se hace aquí: a mano también en el móvil. */
+.agenda-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.agenda-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem 1rem;
+  margin-top: 1.5rem;
+}
+
+.agenda-views,
+.agenda-steps {
+  display: flex;
+  gap: 0.5rem;
+}
+
+/* Sobre el fondo gris, los botones discretos van en blanco. */
+.agenda-bar .action.quiet {
+  background: var(--surface);
+}
+
+.agenda-bar .action.quiet:hover:enabled {
+  background: var(--quiet);
+}
+
+.agenda-bar .action.quiet[aria-pressed="true"]:enabled {
+  background: var(--gold);
+}
+
+.agenda-steps .action[aria-label] {
+  min-width: 2.75rem;
+  font-size: 1.1875rem;
+}
+
+.agenda-range {
+  align-self: center;
+  font-size: 1.1875rem;
+  font-weight: 600;
+}
+
+.agenda-range::first-letter {
+  text-transform: uppercase;
+}
+
+.agenda > .message {
+  margin-top: 1rem;
+}
+
+.agenda-day > .help {
+  margin-top: 0.25rem;
+}
+
+/* Cabe «11:00 AM» en una línea, igual de ancho en todas las filas. */
+.agenda-day > ol > li {
+  grid-template-columns: 6rem minmax(0, 1fr) auto auto;
+}
+
+.agenda-time {
+  white-space: nowrap;
+}
+
+.agenda-time,
+.agenda-status {
+  font-variant-numeric: tabular-nums;
+}
+
+.agenda-time time {
+  display: block;
+  font-size: 1.1875rem;
+  font-weight: 600;
+}
+
+.agenda-time small,
+.agenda-who small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.agenda-who small {
+  margin-top: 0.125rem;
+  padding-inline-start: 2.25rem;
+}
+
+.agenda-status {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.agenda-status .icon {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.agenda-status.late {
+  color: var(--stop);
+}
+
+.agenda-day li.cancelled .agenda-time,
+.agenda-day li.cancelled .agenda-who {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.agenda-change {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 0.75rem;
+  padding: 1rem;
+  margin-bottom: 0.5rem;
+  border-radius: var(--radius);
+  background: var(--ground);
+}
+
+.agenda-change > * {
+  min-width: 0;
+}
+
+/* Sobre el recuadro gris, los botones discretos van en blanco, como en el resto de la página. */
+.agenda-change > .choices,
+.agenda-cancel {
+  --quiet: var(--surface);
+  --quiet-strong: #f6f8fa;
+}
+
+/* Cancelar va aparte, al final, y dice con su color que no es un paso más. */
+.agenda-cancel {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.agenda-cancel .ask {
+  font-weight: 600;
+  text-wrap: pretty;
+}
+
+.action.risky {
+  color: var(--stop-deep);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--stop);
+}
+
+.action.risky:hover:enabled,
+.action.risky:active:enabled {
+  background: #fbe3e0;
+}
+
+/* ---------- Elegir paciente ---------- */
+
+.patient-picker {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.patient-picker input::-webkit-search-cancel-button {
+  filter: grayscale(1) brightness(0.5);
+}
+
+.patient-picker .help:empty {
+  display: none;
+}
+
+.patients {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0;
+  list-style: none;
+}
+
+.patients button,
+.picked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.375rem 0.75rem;
+  border-radius: var(--radius);
+  background: var(--ground);
+  font-weight: 400;
+  text-align: start;
+}
+
+.patients button:hover {
+  background: var(--quiet-strong);
+}
+
+.patients small,
+.picked small {
+  color: var(--muted);
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.patients small {
+  margin-inline-start: auto;
+}
+
+/* El elegido se lee como en las listas, con su botón para cambiarlo. */
+.picked {
+  padding-inline-end: 0.375rem;
+}
+
+.picked .who {
+  font-weight: 600;
+}
+
+.picked .action {
+  margin-inline-start: auto;
+  background: var(--surface);
+}
+
+.picked .action:hover:enabled {
+  background: var(--quiet-strong);
+}
+
+/* Un aviso que no es un fallo: se puede seguir, sabiendo lo que hay. */
+.message.caution[role]:not(:empty) {
+  color: #5c4300;
+  background: var(--hold);
+}
+
+.message.caution[role]:not(:empty)::before {
+  mask-image: url("/icons/alert.svg");
+}
+
+/* ---------- Agendar desde la llamada ---------- */
+
+/* Encima de la sección en la que se esté: la llamada sigue en su banda y nada se pierde. */
+.quick-book {
+  margin-top: 0;
+  margin-bottom: 1.5rem;
+}
+
+.quick-book .book-here,
+.file-book .book-here {
+  scroll-margin-top: 10rem;
+}
+
+.quick-book fieldset {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.quick-done {
+  margin-bottom: 1rem;
+}
+
+/* Dentro de la ficha de quien llama: su columna es estrecha y el recuadro ya es blanco. */
+.file-book {
+  max-width: none;
+  margin-top: 0;
+}
+
+.file-book fieldset {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 1rem;
+  background: var(--ground);
+}
+
+.file-book fieldset {
+  --quiet: var(--surface);
+  --quiet-strong: #f6f8fa;
+}
+
+.file-book .picked,
+.file-book .patients button {
+  background: var(--surface);
+}
+
+/* El teléfono ya está en la cabecera de la ficha. */
+.file-book .picked small {
+  display: none;
+}
+
+/* El día a lo ancho; debajo, la hora y la duración. */
+.file-book .trio {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.file-book .trio > :first-child {
+  grid-column: 1 / -1;
+}
+
+.file-book .pair {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Que los campos se estrechen en vez de salirse por la derecha. */
+.agenda .settings fieldset {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.agenda-change .choices {
+  max-width: var(--reading);
+}
+
+.agenda-change .settings {
+  margin-top: 0;
+}
+
+.trio {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+@media (max-width: 52rem) {
+  .agenda > .settings {
+    scroll-margin-top: 13rem;
+  }
+
+  .figures.six {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .agenda-day > ol > li {
+    grid-template-columns: 6rem minmax(0, 1fr);
+  }
+
+  .agenda-status,
+  .agenda-day > ol > li > .action {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .trio {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .quick-book .book-here {
+    scroll-margin-top: 13rem;
+  }
+
+  /* Debajo de una cita queda menos sitio: un campo por línea. */
+  .agenda-change .trio {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* ---------- Tamaños ---------- */
 
 @media (min-width: 68rem) {
@@ -1553,6 +2574,42 @@ article ul {
     overflow-y: auto;
   }
 
+  /* Al contestar, la ficha de quien llama ocupa la columna de la ficha: la lista no se mueve. */
+  .desk.with-call {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 25rem;
+    align-items: start;
+    gap: 0 1.5rem;
+  }
+
+  .desk.with-call > * {
+    grid-column: 1;
+  }
+
+  .desk.with-call > .caller-file {
+    grid-row: 1 / span 3;
+    grid-column: 2;
+  }
+
+  .desk.with-call .tasks:has(.file) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Debajo de la explicación, sin esperar a que acabe el formulario de al lado. */
+  .sign-in:has(> .other-person) {
+    grid-template-rows: auto auto 1fr;
+  }
+
+  .sign-in:has(> .other-person) > form {
+    grid-row: 2 / span 2;
+    grid-column: 2;
+  }
+
+  .sign-in > .other-person {
+    grid-row: 3;
+    grid-column: 1;
+  }
+
   .sign-in {
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   }
@@ -1567,27 +2624,38 @@ article ul {
   }
 }
 
-/* Ventana baja: la cuenta y la demo siguen a la vista; si no caben las secciones, se desliza su lista. */
-@media (min-width: 52.01rem) and (max-height: 52rem) {
+/* Ventana baja: el menú se aprieta sin que ninguna fila baje de 2.75rem. */
+@media (min-width: 52.01rem) and (max-height: 58rem) {
   .app:not(.outside) .head {
-    max-height: calc(100dvh - 15.5rem);
-    overflow-y: auto;
+    padding-block: 0.5rem;
+  }
+
+  .sections {
+    margin-top: 0.5rem;
+  }
+
+  .sections-list,
+  .sections ul {
+    gap: 0;
+  }
+
+  .sections .group {
+    margin-top: 0.25rem;
+    padding-block: 0.5rem 0.125rem;
+  }
+
+  .foot {
+    padding-bottom: 0.5rem;
+  }
+
+  .foot nav {
+    display: flex;
+    flex-wrap: wrap;
   }
 
   .person {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    align-items: center;
-    gap: 0 0.5rem;
-  }
-
-  .person .action.quiet {
-    width: auto;
     margin-top: 0;
-  }
-
-  .person [role="alert"] {
-    grid-column: 1 / -1;
+    padding-top: 0.5rem;
   }
 }
 
@@ -1617,7 +2685,7 @@ article ul {
 
   .head {
     display: grid;
-    grid-template-columns: auto 1fr;
+    grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
     padding: 0.5rem 0;
   }
@@ -1682,17 +2750,69 @@ article ul {
     display: none;
   }
 
+  .app:not(.outside) .head {
+    max-height: none;
+  }
+
   .sections {
-    display: flex;
+    flex-direction: row;
+    gap: 0;
+    min-width: 0;
     margin-top: 0;
-    padding: 0.25rem 0.75rem;
-    overflow-x: auto;
-    scrollbar-width: none;
+  }
+
+  .sections .pinned {
+    padding: 0.25rem 0 0.25rem 0.75rem;
+  }
+
+  .sections-scroll {
+    flex: 1;
+    flex-direction: row;
+    min-width: 0;
+  }
+
+  /* Una sola fila que se desliza hacia el lado. */
+  .sections-list,
+  .sections ul {
+    display: flex;
+    flex: none;
+  }
+
+  .sections-list {
+    flex: 1;
+    padding: 0.25rem 0.75rem 0.25rem 0.125rem;
   }
 
   .sections a {
-    flex: none;
     gap: 0.5rem;
+    white-space: nowrap;
+  }
+
+  .sections .group {
+    display: flex;
+    flex: none;
+    align-items: center;
+    margin: 0.5rem 0 0.5rem 0.5rem;
+    padding: 0 0.25rem 0 0.75rem;
+    border-top: 0;
+    border-inline-start: 1px solid var(--rail-raised);
+  }
+
+  .sections-scroll::before,
+  .sections-scroll::after {
+    inset-block: 0;
+    width: 3rem;
+    height: auto;
+  }
+
+  .sections-scroll::before {
+    inset-inline: 0 auto;
+    background: linear-gradient(90deg, var(--rail), transparent);
+  }
+
+  .sections-scroll::after {
+    inset-inline: auto 0;
+    background: linear-gradient(90deg, transparent, var(--rail));
   }
 
   .foot,
@@ -1706,7 +2826,8 @@ article ul {
     padding: 1.25rem 1rem;
   }
 
-  .phone {
+  .phone,
+  .update {
     padding-inline: 1rem;
   }
 
@@ -1714,16 +2835,124 @@ article ul {
     position: static;
   }
 
+  /* La misma altura en reposo, sonando y hablando: tres filas. */
+  .phone {
+    min-height: 11.625rem;
+  }
+
   .row .tabs {
     --size: 2.25rem;
+  }
+
+  /* En la banda, las iniciales más pequeñas: el nombre cabe en una línea. */
+  .line > .tabs {
+    --size: 1.75rem;
+  }
+
+  /* Que tenía una llamada pendiente se dice al sonar; hablando ya está en su ficha. */
+  :is(.talking, .held) .owed {
+    display: none;
+  }
+
+  /* Las iniciales, al lado del nombre y no encima. */
+  .line {
+    gap: 0.5rem 0.75rem;
+  }
+
+  .state {
+    flex: 1 1 0;
+  }
+
+  .ringing [role="status"],
+  .talking [role="status"],
+  .held [role="status"] {
+    font-size: 1.25rem;
+  }
+
+  .owed {
+    display: flex;
+    margin-inline-start: 0;
   }
 
   .line > .actions {
     flex: 1 1 100%;
   }
 
+  /* Cada botón, tan ancho como su texto: los tres caben en una fila sin partirse. */
   .line > .actions .action {
-    flex: 1;
+    flex: 1 1 auto;
+    padding-inline: 0.75rem;
+    white-space: nowrap;
+  }
+
+  /* El timbre apagado se arregla en la misma fila: activarlo no mueve nada. */
+  .silent .line > .actions {
+    flex: none;
+  }
+
+  .silent .detail {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* Los de la propia clínica comparten fila con el buscador, que queda siempre a mano con su lupa. */
+  .near {
+    display: flex;
+    flex: 1 1 0;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+
+  .near .colleague {
+    min-width: 0;
+    max-width: 100%;
+    white-space: nowrap;
+  }
+
+  .near .colleague > :last-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .directory {
+    margin-inline-start: auto;
+  }
+
+  .colleague.search {
+    justify-content: center;
+    width: 2.75rem;
+    padding-inline: 0;
+  }
+
+  .colleague.search span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .picker {
+    inset-inline: auto 0;
+  }
+
+  .call-extras {
+    flex: 1 1 100%;
+  }
+
+  .call-extras .action {
+    flex: 1 1 auto;
+  }
+
+  .other-person {
+    margin-top: 1rem;
   }
 
   .row {
@@ -1741,5 +2970,1266 @@ article ul {
   ::after {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+/* Equipo: quién entra y con qué permisos. */
+.stack + .stack {
+  margin-top: 2.5rem;
+}
+
+.stack .two-lines {
+  max-width: none;
+}
+
+.grants {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  white-space: normal;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+/* Rol y clínica en una línea, con «Quitar» al final; lo que puede escuchar, debajo. Cabe en el ancho de lectura. */
+.grant {
+  display: grid;
+  grid-template-columns: 10rem minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.25rem 0.75rem;
+}
+
+.grant > .check {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+
+.grant > .action {
+  grid-row: 1;
+  grid-column: 3;
+}
+
+.secret {
+  display: grid;
+  gap: 0.75rem;
+  max-width: var(--reading);
+  margin-block: 1rem;
+  padding: 1.25rem;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+/* Se dicta por teléfono: grande, con cifras de ancho fijo y fácil de seleccionar entera. */
+.temporary {
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  user-select: all;
+}
+
+@media (min-width: 90rem) {
+  td > .row-actions {
+    flex-wrap: nowrap;
+  }
+}
+
+@media (min-width: 64rem) {
+  .grants {
+    min-width: 13rem;
+  }
+
+  .stack .two-lines {
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 40rem) {
+  .pair,
+  .grant {
+    grid-template-columns: 1fr;
+  }
+
+  .grant > .check,
+  .grant > .action {
+    grid-row: auto;
+    grid-column: 1;
+    justify-self: start;
+  }
+}
+
+/* Números de cada clínica: número, origen, nombre y quitar, en una fila que se apila en el móvil. */
+.origin {
+  display: grid;
+  grid-template-columns: minmax(9rem, 1fr) minmax(9rem, 1fr) minmax(9rem, 1.2fr) auto;
+  align-items: end;
+  gap: 0.75rem;
+}
+
+.settings h2 {
+  margin: 0;
+}
+
+@media (max-width: 48rem) {
+  .origin {
+    grid-template-columns: 1fr;
+    padding-bottom: 0.75rem;
+    border-bottom: 1px solid var(--quiet-strong);
+  }
+}
+
+/* Fax */
+.fresh {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.sub {
+  margin-top: 1.5rem;
+}
+
+.sub + .help {
+  margin-top: 0.25rem;
+}
+
+.emails {
+  display: grid;
+  margin-top: 0.75rem;
+  gap: 0.5rem;
+  max-width: var(--reading);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* El correo se lee como llegará: con sus saltos de línea. */
+.emails span {
+  white-space: pre-line;
+}
+
+.emails li {
+  display: grid;
+  gap: 0.125rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.emails small {
+  color: var(--muted);
+}
+
+.pick {
+  max-width: 22rem;
+  margin-block: 0.75rem 1rem;
+}
+
+.week {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem 1rem;
+  max-width: var(--reading);
+  margin-block: 0.75rem 1.25rem;
+}
+
+.week .pick {
+  flex: 1 1 14rem;
+  margin: 0;
+}
+
+/* Rejilla regular, de tres en tres: ninguna cifra queda suelta ni más ancha que las demás. */
+.figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  max-width: var(--reading);
+  margin: 0.75rem 0 0;
+}
+
+/* La etiqueta arriba y la cifra abajo: las cifras de una fila quedan a la misma altura aunque una etiqueta ocupe dos líneas. */
+.figures div {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  gap: 0.125rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.figures dt {
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.figures dd {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.call-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.call-tags legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.call-tags .message {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.snippet {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  /* Entero a la vista: quien lo copia a mano no tiene que deslizar. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  border-radius: var(--radius);
+  background: var(--ground);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+/* ---------- Listas: buscar y leer de un vistazo ---------- */
+
+/* Se lee con el lector de pantalla, no se ve. */
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Un solo buscador: tan ancho como un nombre, con la cuenta de lo encontrado al lado. */
+.filters.find {
+  grid-template-columns: minmax(0, 22rem) auto;
+  align-items: end;
+  justify-content: start;
+}
+
+.filters.calls {
+  max-width: 52rem;
+}
+
+.filters [role="status"] {
+  font-variant-numeric: tabular-nums;
+}
+
+.filters.find [role="status"] {
+  padding-block: 0.625rem;
+}
+
+.filters.calls [role="status"] {
+  grid-column: 1 / -1;
+}
+
+/* Los botones de la fila, al final y sin ensanchar la tabla. */
+:is(th, td).act {
+  width: 1%;
+  text-align: end;
+}
+
+td.act .row-actions {
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}
+
+/* En Contactos sobra sitio para que la campaña quepa en una línea. */
+.persons .two-lines {
+  max-width: 15rem;
+}
+
+/* El día y la hora no se parten: son lo que se recorre con la vista para encontrar una llamada. */
+.two-lines.whole {
+  white-space: nowrap;
+}
+
+/* Lo que no se sabe, con palabras y más tranquilo que una cifra. */
+.no-figure {
+  color: var(--muted);
+}
+
+.contact-file,
+.call-file {
+  display: grid;
+  gap: 0.75rem;
+  padding-top: 0.5rem;
+  white-space: normal;
+}
+
+.call-file {
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem 2rem;
+}
+
+.call-file h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+.call-file .call-tags {
+  margin-top: 0;
+}
+
+.call-tags .help,
+.call-tags .book {
+  flex: 1 1 100%;
+}
+
+.call-tags legend + .help {
+  margin-bottom: 0.25rem;
+}
+
+.call-tags .book {
+  display: grid;
+  justify-items: start;
+  gap: 0.375rem;
+  margin-top: 0.25rem;
+}
+
+/* Mensajes: lo último que se dijo ocupa su propia línea, hasta el borde. */
+.conversation .owner {
+  grid-row: 1;
+}
+
+.conversation .last-text {
+  grid-column: 2 / -1;
+  color: var(--muted);
+}
+
+.conversation.unread .last-text {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.conversation.open .last-text {
+  color: var(--rail-muted);
+}
+
+.templates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.templates .help {
+  flex: 1 1 100%;
+}
+
+@media (max-width: 52rem) {
+  td.act,
+  td.act:last-child {
+    width: auto;
+    justify-content: start;
+    padding-top: 0.5rem;
+    text-align: start;
+  }
+
+  td.act::before {
+    content: none;
+  }
+
+  td.act .row-actions {
+    flex: 1;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .call-file {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Contactos en el móvil: nombre y teléfono a la izquierda, su botón a la derecha; el resto, debajo y sin etiquetas. */
+  .persons tbody tr:not(.expanded) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 0.5rem;
+  }
+
+  .persons tr:not(.expanded) > td {
+    grid-column: 1 / -1;
+    justify-content: start;
+    color: var(--muted);
+    font-size: 0.9375rem;
+    text-align: start;
+  }
+
+  .persons tr:not(.expanded) > td::before {
+    content: none;
+  }
+
+  .persons tr:not(.expanded) > td:first-child {
+    grid-column: 1;
+    color: var(--ink);
+    font-size: 1rem;
+  }
+
+  .persons tr:not(.expanded) > td:nth-child(2) {
+    grid-column: 1;
+    color: var(--ink);
+    font-size: 1rem;
+  }
+
+  .persons tr:not(.expanded) > td.act {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+    padding-top: 0.125rem;
+  }
+
+  .persons .two-lines {
+    max-width: none;
+  }
+
+  .persons .two-lines small {
+    display: inline;
+  }
+
+  .persons .two-lines small::before {
+    content: " · ";
+  }
+}
+
+@media (max-width: 32rem) {
+  .filters.find {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  /* En el móvil el nombre ocupa todo el ancho: la hora o lo que falta por leer va debajo, al final. */
+  .conversation .owner {
+    grid-row: 3;
+    grid-column: 2 / -1;
+    max-width: none;
+    text-align: start;
+  }
+
+  .conversation .tabs {
+    grid-row: 1 / span 3;
+    align-self: start;
+  }
+
+  /* En el móvil caben dos líneas de lo último que se dijo. */
+  .conversation .last-text {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+}
+
+/* ---------- Gestión: Ajustes, Resultados, Movimientos, Oferta, Empresas, demo ---------- */
+
+/* Cada bloque de Ajustes, con su título y su botón: se guarda lo que se cambió y nada más. */
+.settings .block {
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line);
+}
+
+.settings .which {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+}
+
+.settings .which label {
+  flex: 0 1 16rem;
+}
+
+/* Abierta o cerrada, junto a la clínica de la que se habla y a la altura de su selector. */
+.settings .which .now {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-size: 1rem;
+}
+
+.settings > .message:empty {
+  display: none;
+}
+
+/* Los números de una sede necesitan tres campos en una fila. */
+.settings.wide,
+.settings.wide form {
+  max-width: 52rem;
+}
+
+@media (min-width: 48.01rem) {
+  .origin {
+    grid-template-columns: minmax(10rem, 0.9fr) minmax(13rem, 1.2fr) minmax(10rem, 1fr) auto;
+  }
+
+  /* Los rótulos se leen una vez, encima de la primera fila; cada campo conserva su nombre para quien no ve. */
+  .origin ~ .origin label {
+    gap: 0;
+    font-size: 0;
+  }
+
+  .origin ~ .origin label > * {
+    font-size: 1rem;
+  }
+}
+
+/* Por qué falta una cifra, debajo y más pequeño. */
+.with-reason small {
+  display: block;
+  font-size: 0.875rem;
+}
+
+.idle-places {
+  margin-top: 0.75rem;
+  color: var(--muted);
+}
+
+.ledger-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.import-box {
+  max-width: var(--reading);
+  margin-top: 1rem;
+  padding: 1.25rem;
+  border-radius: var(--radius);
+  background: var(--surface);
+  --quiet: #e4e8ee;
+  --quiet-strong: #d3d9e2;
+}
+
+.filters.ledger {
+  max-width: 44rem;
+  align-items: end;
+}
+
+.filters.ledger [role="status"] {
+  padding-block: 0.625rem;
+}
+
+.expanded .costs {
+  grid-template-columns: repeat(2, minmax(0, 13rem)) auto;
+  margin-top: 0;
+  padding-top: 0.25rem;
+}
+
+.expanded .costs > .actions {
+  margin-top: calc(1.45em + 0.25rem);
+}
+
+.no-changes {
+  display: block;
+  max-width: 14rem;
+  font-size: 0.9375rem;
+  white-space: normal;
+}
+
+/* Contraseña y dos pasos, uno debajo del otro y a la misma anchura. */
+.own-access .sign-in {
+  grid-template-columns: minmax(0, var(--access));
+}
+
+/* Volver al inicio va aparte de los botones del reloj, y dice con su color que borra. */
+.demo-reset {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  max-width: var(--reading);
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.demo-reset .ask {
+  font-weight: 600;
+  text-wrap: pretty;
+}
+
+.scenarios {
+  max-width: var(--reading);
+  margin-top: 1rem;
+  padding: 1.25rem;
+  border-radius: var(--radius);
+  background: var(--surface);
+  --quiet: #e4e8ee;
+  --quiet-strong: #d3d9e2;
+}
+
+.scenarios .sub {
+  margin: 0 0 0.75rem;
+}
+
+.scenarios ~ .help {
+  margin-top: 1rem;
+}
+
+/* La casilla de un filtro, a la altura de los campos de al lado. */
+.filters .check {
+  align-self: end;
+  min-height: 2.75rem;
+}
+
+@media (max-width: 52rem) {
+  /* En la lista del móvil, lo que va bajo el nombre empieza donde el nombre. */
+  td:first-child .two-lines {
+    max-width: none;
+    text-align: start;
+  }
+}
+
+@media (max-width: 48rem) {
+  .expanded .costs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .expanded .costs > .actions {
+    margin-top: 0;
+  }
+
+  .figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---------- Recepción: quién habla con quién, qué se elige encima de la lista y marcar en un toque ---------- */
+
+/* Hablando con esa persona: el mismo verde y las mismas palabras que la banda del teléfono, también en la fila abierta. */
+.in-call {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--radius);
+  color: #fff;
+  background: var(--go-deep);
+  text-align: start;
+}
+
+.in-call .icon {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+}
+
+.owner:has(.in-call) {
+  max-width: 11rem;
+}
+
+.owner .in-call + p {
+  margin-top: 0.25rem;
+}
+
+/* Quien ve varias sedes: cuántas urgen, cuáles no tienen a nadie y de qué sede. Sobre el fondo gris, botones blancos. */
+.task-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem 1rem;
+  margin-top: 1rem;
+}
+
+.tallies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.task-filters .action.quiet {
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+}
+
+.task-filters .action.quiet:hover:enabled {
+  background: var(--quiet);
+}
+
+.task-filters .action.quiet[aria-pressed="true"]:enabled {
+  background: var(--gold);
+}
+
+.task-filters label {
+  flex: 0 1 16rem;
+}
+
+.task-filters [role="status"] {
+  align-self: center;
+  margin-top: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.task-filters .link {
+  align-self: end;
+}
+
+.desk > .empty {
+  margin-top: 1rem;
+}
+
+/* «Vino», «No vino» y «Cambiar», juntos al final de la fila. */
+.agenda-acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.agenda > .message.error:not(:empty) {
+  margin-top: 0.5rem;
+}
+
+/* Por qué «Llamar» está apagado, debajo de los botones de la ficha. */
+.row-actions .why-not {
+  flex: 1 1 100%;
+  order: 1;
+}
+
+/* Solo en el móvil: en pantalla grande, marcar está siempre a la vista. */
+.action.dial-toggle {
+  display: none;
+}
+
+.dial-toggle::after {
+  display: inline-block;
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-inline-start: 0.5rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  content: "";
+  transform: translateY(-0.125rem) rotate(45deg);
+  transition: transform 150ms var(--ease);
+}
+
+.dial-toggle[aria-expanded="true"]::after {
+  transform: translateY(0.125rem) rotate(-135deg);
+}
+
+/* Al colgar, «¿Cómo fue la llamada?» queda a la vista, por debajo de la banda del teléfono. */
+.caller-file .owed-note {
+  scroll-margin-top: 13rem;
+}
+
+.owed-note h3 {
+  font-size: 1rem;
+}
+
+/* Agendar dentro de la ficha: menos alto, para que «Agendar» no quede bajo el pliegue. */
+.file-book fieldset {
+  gap: 0.625rem;
+}
+
+.file-book .pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* En la columna estrecha de la ficha, la explicación de «Con quién» se oye pero no ocupa tres líneas. */
+.file-book .pair ~ .help {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (min-width: 68rem) {
+  /* La ficha se desliza por dentro: el nombre de quien llama se queda arriba mientras se escribe la cita. */
+  .caller-file .file-head {
+    position: sticky;
+    z-index: 1;
+    top: -1.25rem;
+    margin: -1.25rem -1.25rem 0;
+    padding: 1.25rem 1.25rem 0.75rem;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+  }
+
+  /* Al colgar se ve también, encima, cuánto duró la llamada. */
+  .caller-file .owed-note {
+    scroll-margin-top: 10.5rem;
+  }
+
+  .file-book .book-here {
+    scroll-margin-top: 7.5rem;
+  }
+}
+
+@media (max-width: 52rem) {
+  /* En reposo la banda es una línea; marcar se despliega cuando hace falta. Sonando y hablando sigue como siempre. */
+  .action.dial-toggle {
+    display: inline-flex;
+    align-items: center;
+    padding-inline: 0.75rem;
+  }
+
+  /* «Teléfono listo, extensión 101» en una sola línea: el icono cede su sitio y la letra baja un punto. */
+  .phone.idle .line > .icon {
+    display: none;
+  }
+
+  .phone.idle .state {
+    flex-basis: 10rem;
+    font-size: 0.9375rem;
+  }
+
+  .team.folded {
+    display: none;
+  }
+
+  .phone.idle:has(.team.folded) {
+    min-height: 0;
+  }
+
+  /* El estado del compañero se lee entero; si algo no cabe, se acorta el nombre. */
+  .near .colleague {
+    padding-inline: 0.625rem;
+  }
+
+  .near .colleague > :last-child {
+    overflow: visible;
+  }
+
+  .near .colleague .colleague-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .near .colleague small {
+    flex: none;
+  }
+
+  .agenda-acts {
+    grid-column: 2;
+    justify-content: flex-start;
+  }
+
+  /* El día a lo ancho: «Dec 16, 2026» cabe con su botón de calendario. Debajo, la hora y la duración. */
+  .trio > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 32rem) {
+  /* El nombre y la espera ocupan todo el ancho; el dueño y su botón bajan a una segunda línea. */
+  .row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .owner,
+  .owner:has(.in-call) {
+    display: flex;
+    grid-row: auto;
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.25rem 0.75rem;
+    max-width: none;
+    margin-top: 0.5rem;
+    text-align: start;
+  }
+
+  .owner .unowned,
+  .owner .in-call + p {
+    margin: 0;
+  }
+
+  .task-filters label {
+    flex: 1 1 100%;
+  }
+
+  .task-filters [role="status"] {
+    margin-top: 0;
+  }
+}
+
+/* ---------- Consistencia: saltar, preguntar, vacíos, anchos y estados ---------- */
+
+/* Lo primero que encuentra el teclado: sin él hay que pasar por todo el carril para llegar a la primera fila. */
+.skip {
+  position: absolute;
+  z-index: 10;
+  top: 0.5rem;
+  left: 0.5rem;
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  border-radius: var(--radius);
+  color: var(--ink);
+  background: var(--surface);
+  font-weight: 600;
+  transform: translateY(-200%);
+}
+
+.skip:focus {
+  outline-color: var(--gold);
+  transform: none;
+}
+
+/* La pregunta antes de deshacer algo, en el sitio del botón que la abrió. */
+.asking {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+}
+
+.asking .ask {
+  font-weight: 600;
+  text-wrap: pretty;
+}
+
+/* Bajo la fila de la persona, sobre el gris del fondo: los botones tranquilos van en blanco. */
+.row-ask {
+  --quiet: var(--surface);
+  --quiet-strong: #f6f8fa;
+  padding: 1rem;
+  border-radius: var(--radius);
+  background: var(--ground);
+  white-space: normal;
+}
+
+/* Lo que deshace trabajo va aparte de lo demás, tras una línea. */
+.apart {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+/* En el carril, bajo el nombre: a todo el ancho y con la letra de lo secundario. */
+.person .asking {
+  grid-column: 1 / -1;
+  margin-top: 0.5rem;
+  font-size: 0.9375rem;
+}
+
+.person .asking .action {
+  flex: 1 1 auto;
+}
+
+.field-problem:empty {
+  display: none;
+}
+
+/* Sobre el blanco del vacío, el botón que saca de él va en gris. */
+.empty {
+  --quiet: #e4e8ee;
+  --quiet-strong: #d3d9e2;
+}
+
+:is(.file, .handset, .expanded, .settings fieldset) .empty {
+  --quiet: var(--surface);
+  --quiet-strong: #f6f8fa;
+}
+
+.empty .help {
+  margin-top: 0.25rem;
+}
+
+.empty .action {
+  margin-top: 0.75rem;
+}
+
+/* Una tabla corta que acompaña a unas cifras o a un formulario toma su anchura. */
+section.reading {
+  max-width: var(--reading);
+}
+
+/* La pantalla bloqueada, en una sola columna: el campo queda bajo el texto que lo explica. */
+.sign-in.locked {
+  grid-template-columns: minmax(0, var(--access));
+  grid-template-rows: none;
+}
+
+.sign-in.locked > h1,
+.sign-in.locked > form,
+.sign-in.locked > .other-person {
+  grid-row: auto;
+  grid-column: 1;
+}
+
+.sign-in.locked > .other-person {
+  margin-top: 1rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line);
+}
+
+/* El pie de una lista larga. */
+.show-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  margin-top: 0.75rem;
+}
+
+.show-more .help {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Bajo la columna del importe y alineado con ella. */
+.table-total {
+  margin-top: 0.75rem;
+  padding-inline-end: 1rem;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.table-total strong {
+  margin-inline-start: 0.5rem;
+}
+
+.filters [role="status"]:empty {
+  display: none;
+}
+
+.activity .filters [role="status"] {
+  align-self: end;
+  padding-block: 0.625rem;
+}
+
+/* El veredicto, bajo el título y antes de la tabla: nombra a la clínica y lleva a su fila. */
+.help + .verdict {
+  margin-top: 0.75rem;
+}
+
+.verdict {
+  max-width: 70ch;
+  text-wrap: pretty;
+}
+
+.verdict a.link {
+  display: inline;
+  min-height: 0;
+  padding-block: 0.625rem;
+  font-weight: 700;
+}
+
+/* Un botón que despliega algo debajo lleva su flecha; abierto, la flecha sube y el botón se queda hundido.
+   El dorado sigue siendo de lo que está encendido. */
+.action[aria-expanded]::after {
+  display: inline-block;
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-inline-start: 0.5rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  content: "";
+  transform: translateY(-0.2rem) rotate(45deg);
+  transition: transform 150ms var(--ease);
+}
+
+.action[aria-expanded="true"]::after {
+  transform: translateY(0.05rem) rotate(-135deg);
+}
+
+.action.quiet[aria-expanded="true"]:enabled {
+  background: var(--quiet-strong);
+  box-shadow: inset 0 0 0 1px #7a8290;
+}
+
+/* Ajustes: el índice de la página, con la clínica que se está cambiando. */
+.settings-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.page-index {
+  margin-top: 0.75rem;
+}
+
+.page-index .where {
+  font-weight: 700;
+}
+
+.page-index ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
+}
+
+.page-index a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: inherit;
+  text-underline-offset: 0.25em;
+}
+
+.page-index a:hover {
+  text-decoration-thickness: 2px;
+}
+
+.settings .block {
+  scroll-margin-top: 1rem;
+}
+
+@media (min-width: 82rem) {
+  .settings-page {
+    grid-template-columns: minmax(0, var(--reading)) 14rem;
+    align-items: start;
+    gap: 0 2.5rem;
+  }
+
+  .settings-page > .settings {
+    grid-row: 1;
+    grid-column: 1;
+  }
+
+  /* Se queda a la vista, bajo la banda del teléfono, mientras se desplaza el formulario. */
+  .page-index {
+    position: sticky;
+    top: 9.5rem;
+    grid-row: 1;
+    grid-column: 2;
+    margin-top: 1rem;
+    padding: 0.25rem 0 0.25rem 1.25rem;
+    border-inline-start: 1px solid var(--line);
+  }
+
+  .page-index ul {
+    display: grid;
+    gap: 0;
+    margin-top: 0.25rem;
+  }
+
+  .settings .block {
+    scroll-margin-top: 9.5rem;
+  }
+}
+
+@media (max-width: 52rem) {
+  /* El día, una vez, encima de sus filas. */
+  .grouped tr.group {
+    display: block;
+    padding: 1rem 1rem 0.375rem;
+    border-top: 1px solid var(--line);
+  }
+
+  .grouped tr.group:first-child {
+    border-top: 0;
+  }
+
+  .grouped tr.group:hover {
+    background: none;
+  }
+
+  .grouped tr.group th {
+    display: block;
+    padding: 0;
+    color: var(--ink);
+    font-size: 0.9375rem;
+    font-weight: 700;
+  }
+
+  .grouped tr.group th::first-letter {
+    text-transform: uppercase;
+  }
+
+  .grouped tr.group + tr {
+    border-top: 0;
+    padding-top: 0.25rem;
+  }
+
+  .grouped td.day-cell,
+  .grouped .when .on-day {
+    display: none;
+  }
+
+  /* Llamadas en el móvil: quién y cómo acabó, con su botón al lado; debajo, la hora y lo demás, sin etiquetas. */
+  .calls-list tbody tr:not(.expanded, .group) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 0.5rem;
+  }
+
+  .calls-list tr:not(.expanded, .group) > td {
+    grid-column: 1 / -1;
+    justify-content: start;
+    color: var(--muted);
+    font-size: 0.9375rem;
+    text-align: start;
+  }
+
+  .calls-list tr:not(.expanded, .group) > td:not(.number)::before {
+    content: none;
+  }
+
+  .calls-list tr:not(.expanded, .group) > td.number {
+    gap: 0.375rem;
+  }
+
+  .calls-list tr:not(.expanded, .group) > td:first-child,
+  .calls-list tr:not(.expanded, .group) > td:nth-child(4) {
+    grid-column: 1;
+    color: var(--ink);
+    font-size: 1rem;
+  }
+
+  .calls-list tr:not(.expanded, .group) > td:nth-child(4) {
+    grid-row: 2;
+  }
+
+  .calls-list tr:not(.expanded, .group) > td.act {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+    padding-top: 0.125rem;
+  }
+
+  .calls-list .two-lines {
+    max-width: none;
+    text-align: start;
+  }
+
+  .calls-list .two-lines small {
+    display: inline;
+  }
+
+  .calls-list .two-lines:not(.when) small:not(:empty)::before {
+    content: " · ";
+  }
+
+  .table-total {
+    padding-inline-end: 0;
+  }
+
+  .person .asking .actions {
+    max-width: 24rem;
   }
 }

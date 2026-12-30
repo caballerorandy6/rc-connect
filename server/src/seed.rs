@@ -1,11 +1,15 @@
 //! Datos inventados de la demo. Ningún nombre corresponde a una clínica real.
 
 use anyhow::{Result, ensure};
-use chrono::TimeDelta;
-use sqlx::{PgConnection, PgPool};
+use chrono::{DateTime, TimeDelta, TimeZone, Utc};
+use sqlx::{PgConnection, PgPool, types::Json as Jsonb};
 use uuid::Uuid;
 
-use crate::{access::Role, auth, clock};
+use crate::{
+    access::Role,
+    appointments::{Log, Status},
+    auth, clock,
+};
 
 /// Pública a propósito: solo abre cuentas inventadas y solo en modo demo.
 pub const PASSWORD: &str = "demo-rc-connect";
@@ -173,6 +177,59 @@ pub async fn reset(pool: &PgPool) -> Result<()> {
             .bind(location_id(number, index))
             .execute(&mut *tx)
             .await?;
+            sqlx::query(
+                "INSERT INTO location_modules (location_id, module) VALUES ($1, 'texting')",
+            )
+            .bind(location_id(number, index))
+            .execute(&mut *tx)
+            .await?;
+            // Cada sede escribe desde su número. A la segunda clínica aún no la han aprobado las operadoras.
+            sqlx::query(
+                "UPDATE locations SET sms_number = $2, sms_registration = $3 WHERE id = $1",
+            )
+            .bind(location_id(number, index))
+            .bind(format!(
+                "+1{}555{:04}",
+                if number == 1 { 281 } else { 346 },
+                100 + index
+            ))
+            .bind(if (number, index) == (1, 2) {
+                "pending"
+            } else {
+                "approved"
+            })
+            .execute(&mut *tx)
+            .await?;
+            // Solo las clínicas tienen fax. En la primera, recepción recibe el aviso por correo.
+            if number == 1 {
+                sqlx::query(
+                    "WITH fax AS (
+                         INSERT INTO location_modules (location_id, module) VALUES ($1, 'fax'))
+                     UPDATE locations SET fax_number = $2, fax_email = $3, voicemail_email = $3,
+                            report_email = $3
+                     WHERE id = $1",
+                )
+                .bind(location_id(number, index))
+                // 555-01xx está reservado para ejemplos en cualquier prefijo.
+                .bind(format!("+1832555{:04}", 100 + index))
+                .bind((index == 1).then_some("recepcion@demo.example"))
+                .execute(&mut *tx)
+                .await?;
+            }
+            if number == 1 {
+                seed_tracking(&mut tx, number, index).await?;
+            }
+            if (number, index) == (1, 1) {
+                // El informe de la semana anterior a la demo se da por enviado: el primero llega el lunes.
+                sqlx::query(
+                    "INSERT INTO weekly_reports (location_id, week_start)
+                     VALUES ($1, date_trunc('week', $2 AT TIME ZONE 'America/Chicago')::date - 7)",
+                )
+                .bind(location_id(number, index))
+                .bind(clock::start())
+                .execute(&mut *tx)
+                .await?;
+            }
             sqlx::query("INSERT INTO closed_days (location_id, day) VALUES ($1, '2026-12-25')")
                 .bind(location_id(number, index))
                 .execute(&mut *tx)
@@ -190,6 +247,7 @@ pub async fn reset(pool: &PgPool) -> Result<()> {
         }
     }
     seed_people(&mut tx, &password_hash).await?;
+    seed_appointments(&mut tx).await?;
     // Los mismos números y extensiones que conoce la centralita de la demo.
     for (number, location) in [("8001", 1), ("8002", 3)] {
         sqlx::query(
@@ -232,6 +290,38 @@ fn monthly_cost(organization: u128, location: i64) -> (Option<i64>, i64) {
         (_, 1) => (Some(10_000), 10_500),
         _ => (Some(20_000), 15_000),
     }
+}
+
+/// Los números por origen de una clínica, como los tienen hoy: uno para los anuncios, otro para la
+/// ficha de Google y cuatro que se reparten entre quienes visitan la web.
+async fn seed_tracking(tx: &mut PgConnection, organization: u128, location: u128) -> Result<()> {
+    sqlx::query("UPDATE locations SET site_key = $2 WHERE id = $1")
+        .bind(location_id(organization, location))
+        .bind(format!("clinica-{location}"))
+        .execute(&mut *tx)
+        .await?;
+    // 555-01xx está reservado para ejemplos; cada tipo de número usa un prefijo de Texas distinto.
+    for (prefix, source, campaign) in [
+        (936, "google_ads", "Google Ads"),
+        (409, "google_profile", "Google Business Profile"),
+        (254, "website", "Página web"),
+        (430, "website", "Página web"),
+        (903, "website", "Página web"),
+        (979, "website", "Página web"),
+    ] {
+        sqlx::query(
+            "INSERT INTO tracking_numbers (number, organization_id, location_id, source, campaign)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(format!("+1{prefix}555{:04}", 100 + location))
+        .bind(organization_id(organization))
+        .bind(location_id(organization, location))
+        .bind(source)
+        .bind(campaign)
+        .execute(&mut *tx)
+        .await?;
+    }
+    Ok(())
 }
 
 async fn seed_contacts(tx: &mut PgConnection, organization: u128, location: u128) -> Result<()> {
@@ -325,6 +415,161 @@ async fn seed_contacts(tx: &mut PgConnection, organization: u128, location: u128
     Ok(())
 }
 
+/// La primera clínica usa la agenda. Su semana trae de todo: una cita que fue, una que se quedó sin
+/// marcar, una a la que no vinieron, una que se movió y otra cancelada. Todas se agendaron en el
+/// mostrador: las que salen de una llamada las crean las simulaciones.
+async fn seed_appointments(tx: &mut PgConnection) -> Result<()> {
+    let (organization, location) = (1, 1);
+    sqlx::query("INSERT INTO location_modules (location_id, module) VALUES ($1, 'appointments')")
+        .bind(location_id(organization, location))
+        .execute(&mut *tx)
+        .await?;
+    let at = |day: u32, hour: u32, minute: u32| -> DateTime<Utc> {
+        // En diciembre, Chicago va seis horas por detrás.
+        Utc.with_ymd_and_hms(2026, 12, day, hour + 6, minute, 0)
+            .unwrap()
+    };
+    let lucia = Uuid::from_u128(4);
+    let marcos = Uuid::from_u128(3);
+    // Paciente (orden en su clínica), cuándo empieza, minutos, con quién, motivo, cuándo se agendó,
+    // y cómo acabó: quién la marcó y cuándo.
+    type Seeded = (
+        u128,
+        DateTime<Utc>,
+        i32,
+        &'static str,
+        &'static str,
+        DateTime<Utc>,
+        Option<(Status, Uuid, DateTime<Utc>)>,
+    );
+    let appointments: [Seeded; 6] = [
+        (
+            0,
+            at(14, 10, 0),
+            30,
+            "Dra. Ejemplo",
+            "Limpieza",
+            at(10, 9, 20),
+            Some((Status::Attended, lucia, at(14, 10, 40))),
+        ),
+        (
+            2,
+            at(14, 16, 0),
+            45,
+            "Dr. Muestra",
+            "Primera visita",
+            at(11, 11, 5),
+            None,
+        ),
+        (
+            1,
+            at(15, 16, 0),
+            30,
+            "Dr. Muestra",
+            "Revisión",
+            at(14, 9, 30),
+            Some((Status::Missed, marcos, at(15, 17, 0))),
+        ),
+        (
+            2,
+            at(16, 11, 0),
+            30,
+            "Dra. Ejemplo",
+            "Revisión",
+            at(15, 10, 10),
+            None,
+        ),
+        (
+            0,
+            at(17, 9, 30),
+            60,
+            "Dr. Muestra",
+            "Tratamiento",
+            at(14, 10, 45),
+            None,
+        ),
+        (
+            1,
+            at(18, 12, 0),
+            30,
+            "Dra. Ejemplo",
+            "Limpieza",
+            at(12, 8, 50),
+            Some((Status::Cancelled, lucia, at(15, 14, 0))),
+        ),
+    ];
+    for (number, (contact, starts_at, minutes, provider, reason, booked_at, outcome)) in
+        (0_u128..).zip(appointments)
+    {
+        let id = Uuid::from_u128((organization << 64) + (location << 16) + 0xA00 + number);
+        // La del tratamiento se agendó para el miércoles por la tarde y luego se pasó al jueves.
+        let moved = (number == 4).then(|| (at(16, 15, 30), at(15, 12, 0)));
+        let first = moved.map_or(starts_at, |(first, _)| first);
+        sqlx::query(
+            "INSERT INTO appointments (id, organization_id, location_id, contact_id, starts_at, minutes,
+                                       provider, reason, status, booked_by, booked_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+        )
+        .bind(id)
+        .bind(organization_id(organization))
+        .bind(location_id(organization, location))
+        .bind(Uuid::from_u128((organization << 64) + (location << 16) + contact + 1))
+        .bind(starts_at)
+        .bind(minutes)
+        .bind(provider)
+        .bind(reason)
+        .bind(outcome.map_or(Status::Booked, |(status, ..)| status))
+        .bind(lucia)
+        .bind(booked_at)
+        .execute(&mut *tx)
+        .await?;
+        let mut events = vec![(
+            booked_at,
+            lucia,
+            Log::Booked {
+                starts_at: first,
+                minutes,
+                call_id: None,
+            },
+        )];
+        if let Some((from, when)) = moved {
+            events.push((
+                when,
+                lucia,
+                Log::Changed {
+                    from,
+                    to: starts_at,
+                    minutes,
+                    provider: false,
+                    reason: false,
+                },
+            ));
+        }
+        if let Some((status, by, when)) = outcome {
+            events.push((
+                when,
+                by,
+                Log::Status {
+                    from: Status::Booked,
+                    to: status,
+                },
+            ));
+        }
+        for (when, by, log) in events {
+            sqlx::query(
+                "INSERT INTO appointment_events (appointment_id, at, user_id, detail) VALUES ($1, $2, $3, $4)",
+            )
+            .bind(id)
+            .bind(when)
+            .bind(by)
+            .bind(Jsonb(log))
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+    Ok(())
+}
+
 /// Las personas se actualizan en lugar de borrarse: reiniciar la demo no cierra las sesiones.
 async fn seed_people(tx: &mut PgConnection, password_hash: &str) -> Result<()> {
     for (number, (name, email, grants)) in (1_u128..).zip(PEOPLE) {
@@ -333,7 +578,9 @@ async fn seed_people(tx: &mut PgConnection, password_hash: &str) -> Result<()> {
             "INSERT INTO users (id, name, email, password_hash, is_platform_admin, is_demo)
              VALUES ($1, $2, $3, $4, $5, true)
              ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, email = EXCLUDED.email,
-                 password_hash = EXCLUDED.password_hash, is_platform_admin = EXCLUDED.is_platform_admin",
+                 password_hash = EXCLUDED.password_hash, is_platform_admin = EXCLUDED.is_platform_admin,
+                 must_change_password = false,
+                 totp_secret = NULL, totp_pending = NULL, totp_last_step = NULL",
         )
         .bind(user_id)
         .bind(name)
@@ -356,6 +603,11 @@ async fn seed_people(tx: &mut PgConnection, password_hash: &str) -> Result<()> {
             .await?;
         }
     }
+    // Las cuentas creadas durante la demo se van con ella.
+    sqlx::query("DELETE FROM users WHERE is_demo AND id > $1")
+        .bind(Uuid::from_u128(PEOPLE.len() as u128))
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("DELETE FROM login_attempts")
         .execute(&mut *tx)
         .await?;

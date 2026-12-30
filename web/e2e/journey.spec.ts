@@ -30,12 +30,15 @@ for (const [locale, language] of [["es", "Español"], ["en", "English"]] as cons
     await page.getByRole("link", { name: "RC Connect" }).click();
     await enter("Lucía Ferrer");
     await page.getByRole("button", { name: t.claimOf("Ana Ejemplo") }).click();
+    await page.getByRole("button", { name: t.alreadyCalled }).click();
     await page.getByRole("button", { name: t.attemptResults.contacted }).click();
     await expect(page.getByText(t.attemptDone("Ana Ejemplo"))).toBeVisible();
     await page.reload();
     await expect(page.getByText(t.mine, { exact: true })).toBeVisible();
     await page.getByRole("button", { name: t.panels.book }).click();
-    await page.getByLabel(t.clinicTime).fill("2026-12-17T10:00");
+    const when = page.getByRole("group", { name: t.clinicTime });
+    await when.getByLabel(t.agenda.date).fill(locale === "es" ? "17/12/2026" : "12/17/2026");
+    await when.getByLabel(t.agenda.time).fill(locale === "es" ? "10:00" : "10:00 AM");
     await page.locator("form").getByRole("button", { name: t.panels.book }).click();
     await expect(page.getByText(t.inboxEmpty)).toBeVisible();
     await page.reload();
@@ -55,7 +58,7 @@ for (const [locale, language] of [["es", "Español"], ["en", "English"]] as cons
     await page.reload();
     await expect(ads).toContainText("3.6×");
     await goTo(page, t.offer);
-    await expect(page.getByTestId("verdict")).toContainText(t.offerVerdicts.pays_more);
+    await expect(page.getByTestId("verdict")).toContainText(t.offerWhy.pays_more);
     await checkPage(page);
     expect(outside).toEqual([]);
   });

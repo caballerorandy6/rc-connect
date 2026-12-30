@@ -88,7 +88,7 @@ async fn cada_cambio_de_ajustes_lleva_nombre(pool: PgPool) {
         .unwrap()
         .clone();
 
-    let body = |record: bool, menu: bool, days: &Value, closed: Value| json!({ "days": days, "closed_days": closed, "menu": menu, "record": record });
+    let body = |record: bool, menu: bool, days: &Value, closed: Value| json!({ "days": days, "closed_days": closed, "menu": menu, "record": record, "modules": ["fax", "texting"], "fax_email": start["fax_email"], "voicemail_email": start["voicemail_email"], "report_email": start["report_email"] });
     let same = body(false, false, &start["days"], start["closed_days"].clone());
     let recording = body(true, false, &start["days"], start["closed_days"].clone());
     let day = |weekday: u8| json!({ "weekday": weekday, "opens": "09:00", "closes": "17:00" });
@@ -202,8 +202,8 @@ async fn si_hay_mas_de_las_que_caben_lo_dice_y_un_mensaje_no_enseña_su_texto(po
     let app = demo(&pool).await;
     let ana = id(&pool, ANA).await;
     sqlx::query(
-        "INSERT INTO messages (organization_id, location_id, contact_id, body, at)
-         SELECT organization_id, location_id, id, 'Texto privado', now() FROM contacts, generate_series(1, 201)
+        "INSERT INTO messages (organization_id, location_id, contact_id, body, at, status)
+         SELECT organization_id, location_id, id, 'Texto privado', now(), 'received' FROM contacts, generate_series(1, 201)
          WHERE id = $1::uuid",
     )
     .bind(&ana)
@@ -324,6 +324,11 @@ async fn se_anota_quien_consulta_una_lista_pero_no_un_correo_desconocido(pool: P
         ]
     );
     assert!(activity(&app, &elena, "?kind=rejected").await.is_empty());
+    // Sin pedirlas no salen: quien consulta listas todo el día taparía lo demás.
+    let usual = activity(&app, &elena, "").await;
+    assert!(!kinds(&usual).contains(&"list"));
+    let with_lists = activity(&app, &elena, "?lists=true").await;
+    assert_eq!(with_lists.len(), usual.len() + 2);
 }
 
 #[sqlx::test]
@@ -361,4 +366,59 @@ async fn el_telefono_solo_recibe_el_nombre_de_quien_llama(pool: PgPool) {
     // Saber quién llama no es consultar la lista.
     let elena = login(&app, "elena").await;
     assert!(activity(&app, &elena, "?kind=list").await.is_empty());
+}
+
+#[sqlx::test]
+async fn la_ficha_reune_llamadas_mensajes_y_gestiones_del_paciente(pool: PgPool) {
+    let app = demo(&pool).await;
+    let lucia = login(&app, "lucia").await;
+    let ana = id(&pool, ANA).await;
+    let path = format!("/api/contacts/{ana}/events");
+    assert_eq!(get(&app, &lucia, &path).await.1, json!([]));
+
+    let call = json!({ "scenario": "no_answer" });
+    let (_, call) = post(&app, &lucia, "/api/demo/calls", call).await;
+    let act = format!("/api/tasks/{}/actions", call["id"].as_str().unwrap());
+    let attempt = json!({ "action": "attempt", "result": "no_answer", "note": "Nota privada" });
+    for body in [json!({ "action": "claim" }), attempt] {
+        assert!(post(&app, &lucia, &act, body).await.0.is_success());
+    }
+    let text = json!({ "body": "¿Le llamamos mañana?" });
+    let write = format!("/api/contacts/{ana}/messages");
+    assert_eq!(
+        post(&app, &lucia, &write, text).await.0,
+        StatusCode::NO_CONTENT
+    );
+
+    let (status, events) = get(&app, &lucia, &path).await;
+    assert_eq!(status, StatusCode::OK);
+    let events = events.as_array().unwrap();
+    let mut seen = kinds(events);
+    assert_eq!(seen.pop(), Some("call"));
+    seen.sort_unstable();
+    // Ni quién abrió la ficha ni el texto de mensajes y notas.
+    assert_eq!(seen, ["message", "task", "task"]);
+    let all = serde_json::to_string(events).unwrap();
+    assert!(!all.contains("Nota privada") && !all.contains("mañana"));
+    assert!(events.iter().all(|event| event["contact"] == "Ana Ejemplo"));
+
+    // Solo quien atiende su clínica, y queda anotado que la miró.
+    for (name, expected) in [
+        ("elena", StatusCode::OK),
+        ("tomas", StatusCode::NOT_FOUND),
+        ("jordan", StatusCode::NOT_FOUND),
+        ("nadia", StatusCode::FORBIDDEN),
+        ("alex", StatusCode::FORBIDDEN),
+    ] {
+        let cookie = login(&app, name).await;
+        assert_eq!(get(&app, &cookie, &path).await.0, expected, "{name}");
+    }
+    assert_eq!(get(&app, "", &path).await.0, StatusCode::UNAUTHORIZED);
+    let elena = login(&app, "elena").await;
+    let views = activity(&app, &elena, "?kind=view").await;
+    let who: Vec<_> = views
+        .iter()
+        .map(|view| view["person"].as_str().unwrap())
+        .collect();
+    assert_eq!(who, ["Elena Duarte", "Lucía Ferrer"]);
 }

@@ -39,6 +39,8 @@ pub async fn rejected(tx: &mut PgConnection, user_id: Option<Uuid>) -> sqlx::Res
 pub enum List {
     Contacts,
     Calls,
+    Faxes,
+    Appointments,
 }
 
 /// Una lista entera. Como con las fichas, en media hora cuenta una vez.
@@ -126,6 +128,44 @@ pub async fn imported(
     .bind(user_id)
     .bind(location_id)
     .bind(json!({ "added": added }))
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AccountChange {
+    Created,
+    /// Otros permisos.
+    Access,
+    /// Ya no tiene acceso a la empresa.
+    Removed,
+    /// Dirección le dio otra contraseña temporal.
+    PasswordReset,
+    /// Cambió la suya.
+    Password,
+    /// Activó la verificación en dos pasos.
+    TwoStepOn,
+    /// La quitó.
+    TwoStepOff,
+}
+
+/// Lo que pasa con la cuenta de alguien. Va con su nombre: la cuenta puede dejar de existir.
+pub async fn account(
+    tx: &mut PgConnection,
+    user_id: Uuid,
+    organization_id: Uuid,
+    change: AccountChange,
+    about: &str,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO access_log (organization_id, user_id, at, kind, detail)
+         VALUES ($1, $2, COALESCE((SELECT now FROM demo_clock), now()), 'account', $3)",
+    )
+    .bind(organization_id)
+    .bind(user_id)
+    .bind(json!({ "change": change, "about": about }))
     .execute(tx)
     .await?;
     Ok(())

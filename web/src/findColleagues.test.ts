@@ -14,15 +14,21 @@ const found = (query: string) =>
 
 test("agrupa por clínica, sin los de la propia y con los de toda la red al final", () => {
   expect(found("")).toEqual([
-    ["Clínica Cedro", "Tomás Rey", "Zoe Cano"],
-    ["Clínica Laurel", "Tomás Rey"],
+    ["Clínica Cedro", "Zoe Cano"],
+    ["Clínica Cedro · Clínica Laurel", "Tomás Rey"],
     [null, "Elena Duarte"],
   ]);
 });
 
+test("quien lleva varias clínicas sale una sola vez, y se le encuentra por cualquiera de ellas", () => {
+  expect(found("").flat().filter((name) => name === "Tomás Rey")).toHaveLength(1);
+  expect(found("laurel")).toEqual([["Clínica Cedro · Clínica Laurel", "Tomás Rey"]]);
+  expect(found("cedro").map(([, ...names]) => names)).toEqual([["Zoe Cano"], ["Tomás Rey"]]);
+});
+
 test("busca por nombre o por clínica, sin tildes ni mayúsculas", () => {
-  expect(found("TOMAS ")).toEqual([["Clínica Cedro", "Tomás Rey"], ["Clínica Laurel", "Tomás Rey"]]);
-  expect(found("clinica laurel")).toEqual([["Clínica Laurel", "Tomás Rey"]]);
+  expect(found("TOMAS ")).toEqual([["Clínica Cedro · Clínica Laurel", "Tomás Rey"]]);
+  expect(found("clinica laurel")).toEqual([["Clínica Cedro · Clínica Laurel", "Tomás Rey"]]);
   expect(found("cedro zoe")).toEqual([["Clínica Cedro", "Zoe Cano"]]);
   expect(found("red elena")).toEqual([[null, "Elena Duarte"]]);
   expect(found("marcos")).toEqual([]);

@@ -50,8 +50,13 @@ impl AudioKey {
         Ok(Self(Arc::new(key)))
     }
 
+    /// La de la demo sin centralita. Es pública: solo vale para datos inventados.
+    pub fn demo() -> Self {
+        Self::parse(&"0".repeat(64)).expect("la clave de la demo es válida")
+    }
+
     /// El nombre va firmado: un audio no se puede hacer pasar por el de otra llamada.
-    fn seal(&self, name: &str, mut audio: Vec<u8>) -> Result<Vec<u8>> {
+    pub fn seal(&self, name: &str, mut audio: Vec<u8>) -> Result<Vec<u8>> {
         let nonce = self
             .0
             .seal_in_place_append_tag(Aad::from(name.as_bytes()), &mut audio)
@@ -61,7 +66,7 @@ impl AudioKey {
         Ok(sealed)
     }
 
-    fn open(&self, name: &str, sealed: &[u8]) -> Result<Vec<u8>> {
+    pub fn open(&self, name: &str, sealed: &[u8]) -> Result<Vec<u8>> {
         let (nonce, audio) = sealed
             .split_at_checked(NONCE_LEN)
             .context("el audio cifrado está incompleto")?;

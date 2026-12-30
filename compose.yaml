@@ -30,12 +30,25 @@ services:
       VOICE_WS_URL: ws://127.0.0.1:8090/ws
       VOICE_TURN_URL: turn:127.0.0.1:3480?transport=udp
       VOICE_PASSWORD: solo-demo-local
+      # De aquí sale la clave de cada puesto. Es público: solo vale para la demo en este equipo.
+      VOICE_SECRET: &secreto solo-demo-local-secreto-de-puestos
       # Cifra los audios. Es pública: solo vale para voces inventadas.
       AUDIO_KEY: "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
       AUDIO_DAYS: "90"
       # Avisos de errores: vacío, no se envía nada. Se ponen en el archivo .env.
       SENTRY_DSN: ${SENTRY_DSN:-}
       SENTRY_WEB_DSN: ${SENTRY_WEB_DSN:-}
+      # La cuenta de correo de los avisos: vacío, no sale ninguno.
+      MAIL_URL: ${MAIL_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      # La cuenta del proveedor de fax: vacío, los faxes de las clínicas de verdad no salen ni entran.
+      FAXAGE_USERNAME: ${FAXAGE_USERNAME:-}
+      FAXAGE_COMPANY: ${FAXAGE_COMPANY:-}
+      FAXAGE_PASSWORD: ${FAXAGE_PASSWORD:-}
+      # La cola de AWS de los mensajes de texto: vacío, los de las clínicas de verdad no salen ni entran.
+      SMS_REGION: ${SMS_REGION:-}
+      SMS_QUEUE_URL: ${SMS_QUEUE_URL:-}
+      SMS_CONFIGURATION_SET: ${SMS_CONFIGURATION_SET:-}
     ports:
       - "127.0.0.1:4000:4000"
     volumes:
@@ -52,9 +65,17 @@ services:
     build: ./voice
     # JsSIP descarta los mensajes si el nombre empieza por número, como los que genera Docker.
     hostname: centralita
+    environment:
+      VOICE_SECRET: *secreto
+      # La línea de fuera: vacía en la demo. La prueba de voice/operadora/probar la rellena.
+      LINEA_SERVIDOR: ${LINEA_SERVIDOR:-}
+      LINEA_USUARIO: ${LINEA_USUARIO:-}
+      LINEA_CLAVE: ${LINEA_CLAVE:-}
+      LINEA_CA: ${LINEA_CA:-}
     ports:
       - "127.0.0.1:8090:8088"
     volumes:
+      - operadora:/operadora:ro
       - eventos:/var/log/asterisk/cel-custom
       - mensajes:/var/spool/asterisk/mensajes
       - grabaciones:/var/spool/asterisk/grabaciones
@@ -67,6 +88,33 @@ services:
       interval: 2s
       timeout: 5s
       retries: 30
+
+  # Una operadora de mentira. Solo arranca con voice/operadora/probar.
+  operadora:
+    build:
+      context: ./voice
+      dockerfile: operadora/Dockerfile
+    profiles: [operadora]
+    hostname: operadora
+    volumes:
+      - operadora:/compartido
+    networks:
+      voz:
+        ipv4_address: 172.28.6.20
+
+  # Un teléfono de mesa de mentira. Solo arranca cuando una prueba lo pide:
+  # docker compose --profile aparato up --detach aparato
+  aparato:
+    build: ./voice/aparato
+    profiles: [aparato]
+    environment:
+      VOICE_SECRET: *secreto
+    depends_on:
+      centralita:
+        condition: service_healthy
+    networks:
+      voz:
+        ipv4_address: 172.28.6.12
 
   # Docker cambia la dirección de origen del audio y Asterisk descartaría parte de las llamadas.
   turn:
@@ -93,6 +141,7 @@ volumes:
   mensajes:
   grabaciones:
   horarios:
+  operadora:
 
 networks:
   voz:

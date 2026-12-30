@@ -1,0 +1,86 @@
+#!/bin/sh
+# Prueba la línea de fuera con una operadora de mentira, sin contratar nada: que la centralita se
+# registra con la señal cifrada y comprobando el certificado, que lo que marca un puesto sale por
+# la línea con el número de su clínica, y que una llamada de fuera a ese número entra en la clínica.
+# Con la demo arrancada (./demo start). Al terminar deja la demo como estaba, sin línea.
+set -eu
+cd "$(dirname "$0")/../.."
+fallo() { echo "FALLA: $1" >&2; exit 1; }
+sql() { docker compose exec -T db psql -U rc_connect -d rc_connect -Atc "$1"; }
+limpiar() {
+  docker rm --force rc-aparato-linea >/dev/null 2>&1 || true
+  # Si la prueba se cortó a medias: fuera el teléfono de guardia y el día cerrado que puso.
+  sql "UPDATE locations SET oncall_number = NULL WHERE oncall_number = '+17135550166'" >/dev/null 2>&1 || true
+  [ -z "${hoy:-}" ] || sql "DELETE FROM closed_days WHERE day = DATE '$hoy' AND location_id = (SELECT location_id FROM phone_lines WHERE number = '8001')" >/dev/null 2>&1 || true
+  unset LINEA_SERVIDOR LINEA_USUARIO LINEA_CLAVE LINEA_CA
+  docker compose --profile operadora rm --stop --force operadora >/dev/null 2>&1 || true
+  docker compose up --detach --wait centralita >/dev/null 2>&1 || true
+}
+trap limpiar EXIT
+en() { servicio=$1; shift; docker compose --profile operadora exec -T "$servicio" asterisk -rx "$*"; }
+esperar() { # esperar «qué» orden…: hasta minuto y medio, lo que tarda un segundo intento de registro
+  que=$1; shift
+  for _ in $(seq 90); do "$@" >/dev/null 2>&1 && return 0; sleep 1; done
+  fallo "$que"
+}
+
+docker compose --profile operadora up --detach --build operadora >/dev/null 2>&1
+esperar "la operadora no arranca" en operadora "pjsip show endpoint clinica"
+# Para todas las órdenes de aquí en adelante: si no, Docker devolvería la centralita a su estado sin línea.
+export LINEA_SERVIDOR=operadora LINEA_USUARIO=clinica LINEA_CLAVE=solo-para-la-prueba-de-linea LINEA_CA=/operadora/operadora.crt
+docker compose up --detach --build --wait centralita >/dev/null 2>&1
+registrada() { en centralita "pjsip show registrations" | grep -q "Registered"; }
+esperar "la centralita no se registra en la operadora" registrada
+echo "1. La centralita se registra en la operadora, con la señal cifrada y el certificado comprobado."
+
+# El aparato de mesa de Marcos (extensión 102, Clínica Jacaranda) marca un número de fuera.
+docker compose --profile aparato run --build --detach --rm --name rc-aparato-linea \
+  -e PUESTO=m102 -e LLAMAR=+17135550199 aparato >/dev/null 2>&1
+salio() { docker compose --profile operadora exec -T operadora grep -qx "8001 +17135550199" /tmp/salientes; }
+esperar "lo que marca un puesto no sale por la línea con el número de su clínica" salio
+echo "2. Lo que marca un puesto sale por la línea, con el número de su clínica."
+docker rm --force rc-aparato-linea >/dev/null 2>&1 || true
+
+# Los números de pago por minuto no salen.
+docker compose --profile aparato run --detach --rm --name rc-aparato-linea \
+  -e PUESTO=m102 -e LLAMAR=+19005550199 aparato >/dev/null 2>&1
+sleep 8
+docker compose --profile operadora exec -T operadora grep -q "+1900" /tmp/salientes && fallo "salió una llamada a un número de pago"
+echo "3. Un número de pago por minuto no sale."
+docker rm --force rc-aparato-linea >/dev/null 2>&1 || true
+
+# El 911 sale sin prefijo, con el número de la clínica, y la aplicación lo anota para avisar a la dirección.
+# Lo recibe la operadora de mentira: de aquí no sale nada a la red de verdad.
+docker compose --profile aparato run --detach --rm --name rc-aparato-linea \
+  -e PUESTO=m102 -e LLAMAR=911 aparato >/dev/null 2>&1
+emergencia() { docker compose --profile operadora exec -T operadora grep -qx "8001 911" /tmp/salientes; }
+esperar "el 911 no sale por la línea con el número de la clínica" emergencia
+anotada() {
+  docker compose exec -T db psql -U rc_connect -d rc_connect -Atc \
+    "SELECT count(*) FROM emergency_calls WHERE extension = '102'" | grep -qv '^0$'
+}
+esperar "la aplicación no anota la llamada al 911" anotada
+echo "4. El 911 sale por la línea con el número de la clínica y la aplicación avisa a la dirección."
+docker rm --force rc-aparato-linea >/dev/null 2>&1 || true
+
+# Una llamada de fuera al número de la clínica: nadie atiende, así que acaba en su buzón.
+en operadora "channel originate Local/8001@entrantes application Wait 40" >/dev/null
+# Solo cuenta la que entra: una saliente que siguiera abierta también va por la línea.
+entro() { en centralita "core show channels verbose" | grep "PJSIP/linea" | grep -Eq " (recibir|buzon|sonar) "; }
+esperar "una llamada de fuera no entra en la clínica" entro
+echo "5. Una llamada de fuera al número de la clínica entra en la clínica."
+
+# Con la clínica cerrada y teléfono de guardia, la llamada sale hacia ese teléfono, que ve el
+# número de la clínica. Se cierra el día de hoy del reloj de la demo y al acabar se deja como estaba.
+hoy=$(sql "SELECT ((SELECT now FROM demo_clock) AT TIME ZONE 'America/Chicago')::date")
+sql "UPDATE locations SET oncall_number = '+17135550166' WHERE id = (SELECT location_id FROM phone_lines WHERE number = '8001');
+     INSERT INTO closed_days (location_id, day) SELECT location_id, DATE '$hoy' FROM phone_lines WHERE number = '8001' ON CONFLICT DO NOTHING" >/dev/null
+cerrada() { docker compose exec -T centralita sh /usr/local/bin/estado.sh 8001 | grep -q "^cerrada,.*,+17135550166$"; }
+esperar "la centralita no se entera del teléfono de guardia" cerrada
+en operadora "channel originate Local/8001@entrantes application Wait 20" >/dev/null
+guardia() { docker compose --profile operadora exec -T operadora grep -qx "8001 +17135550166" /tmp/salientes; }
+esperar "con la clínica cerrada la llamada no sale al teléfono de guardia" guardia
+sql "UPDATE locations SET oncall_number = NULL WHERE oncall_number = '+17135550166';
+     DELETE FROM closed_days WHERE day = DATE '$hoy' AND location_id = (SELECT location_id FROM phone_lines WHERE number = '8001')" >/dev/null
+echo "6. Con la clínica cerrada, la llamada suena en el teléfono de guardia, que ve el número de la clínica."
+echo "La línea de fuera funciona contra la operadora de prueba."

@@ -14,3 +14,9 @@ voice/sonidos/*.bin
 voice/sonidos/original.wav
 /.impeccable/hook.cache.json
 /.impeccable/questions
+
+# Copias de seguridad: llevan datos, nunca al repositorio
+/copias/
+
+# Datos reales de clientes: nunca al repositorio
+privado/

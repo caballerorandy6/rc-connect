@@ -2,7 +2,7 @@ use std::{path::Path, sync::Arc};
 
 use axum::{
     Json, Router,
-    extract::{FromRef, State},
+    extract::{DefaultBodyLimit, FromRef, State},
     http::{HeaderName, HeaderValue, StatusCode, header},
     middleware,
     routing::any,
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use tower_http::{
     services::{ServeDir, ServeFile},
-    set_header::SetResponseHeaderLayer,
+    set_header::{SetResponseHeader, SetResponseHeaderLayer},
     trace::TraceLayer,
 };
 use utoipa::{OpenApi, ToSchema};
@@ -21,9 +21,15 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
 
 use crate::{
-    activity, auth, call_log, clock,
+    activity, appointments,
+    audio::AudioKey,
+    auth, call_log,
+    carriers::{AdsCarrier, FaxCarrier, SmsCarrier},
+    clock,
     error::{AppError, ErrorBody},
-    finance, inbox, monitoring, records, seed, settings, texting,
+    fax::{self, FaxService},
+    finance, inbox, mail, monitoring, numbers, people, records, reports, seed, settings, texting,
+    tracking, two_step,
     voice::{self, Voice},
 };
 
@@ -79,6 +85,12 @@ pub struct AppState {
     pub demo_mode: bool,
     /// Sin centralita, la aplicación funciona igual pero sin teléfono.
     pub voice: Option<Arc<Voice>>,
+    /// Sin clave para guardar los documentos no hay fax.
+    pub fax: Option<Arc<FaxService>>,
+    /// Por dónde salen los mensajes de texto.
+    pub sms: SmsCarrier,
+    /// A quién se avisa de las llamadas que trajo un anuncio.
+    pub ads: AdsCarrier,
     pub sentry_web: Option<Arc<str>>,
 }
 
@@ -161,6 +173,8 @@ async fn advance_clock(
         .bind(step)
         .fetch_one(&pool)
         .await?;
+    // Si con el avance ha pasado un lunes, sale el informe de la semana.
+    reports::send_due(&pool).await?;
     Ok(Json(ClockState { now }))
 }
 
@@ -223,6 +237,16 @@ fn api(demo_mode: bool) -> OpenApiRouter<AppState> {
         .routes(routes!(auth::login))
         .routes(routes!(auth::logout))
         .routes(routes!(auth::me))
+        .routes(routes!(auth::lock))
+        .routes(routes!(auth::unlock))
+        .routes(routes!(two_step::start))
+        .routes(routes!(two_step::confirm))
+        .routes(routes!(two_step::off))
+        .routes(routes!(auth::change_password))
+        .routes(routes!(auth::forgot))
+        .routes(routes!(people::people, people::add))
+        .routes(routes!(people::set_access))
+        .routes(routes!(people::reset_password))
         .routes(routes!(records::contacts))
         .routes(routes!(records::contact))
         .routes(routes!(records::caller))
@@ -234,18 +258,40 @@ fn api(demo_mode: bool) -> OpenApiRouter<AppState> {
         .routes(routes!(finance::set_cost))
         .routes(routes!(records::recording_audio))
         .routes(routes!(activity::activity))
+        .routes(routes!(activity::contact_events))
         .routes(routes!(records::platform_organizations))
+        .routes(routes!(numbers::platform_clinics))
+        .routes(routes!(numbers::set_numbers))
         .routes(routes!(call_log::calls))
         .routes(routes!(call_log::call))
         .routes(routes!(call_log::correct))
+        .routes(routes!(reports::set_tags))
+        .routes(routes!(reports::weekly))
         .routes(routes!(inbox::tasks))
         .routes(routes!(inbox::task))
         .routes(routes!(inbox::act))
-        .routes(routes!(settings::clinics))
+        .routes(routes!(settings::clinics, settings::add_clinic))
         .routes(routes!(settings::set_clinic))
         .routes(routes!(texting::conversations))
         .routes(routes!(texting::open_thread))
         .routes(routes!(texting::write))
+        .routes(routes!(fax::faxes))
+        .routes(routes!(appointments::agenda_clinics))
+        .routes(routes!(appointments::live_call))
+        .routes(routes!(appointments::agenda, appointments::book))
+        .routes(routes!(appointments::reschedule))
+        .routes(routes!(appointments::set_status))
+        .routes(routes!(appointments::missed))
+        .routes(routes!(fax::file))
+        .routes(routes!(fax::file_under))
+        // Un documento pesa más que cualquier otra petición.
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(fax::send))
+                .layer(DefaultBodyLimit::max(fax::MAX_BYTES + 1024)),
+        )
+        .routes(routes!(tracking::visit))
+        .routes(routes!(tracking::numbers))
         .routes(routes!(voice::phone))
         .routes(routes!(voice::voicemail))
         .routes(routes!(voice::recording));
@@ -262,6 +308,10 @@ fn api(demo_mode: bool) -> OpenApiRouter<AppState> {
         .routes(routes!(voice::demo_caller))
         .routes(routes!(texting::demo_texts))
         .routes(routes!(texting::demo_reply))
+        .routes(routes!(fax::demo_receive))
+        .routes(routes!(mail::demo_emails))
+        .routes(routes!(tracking::demo_conversions))
+        .routes(routes!(reports::demo_send))
 }
 
 pub fn openapi_json() -> anyhow::Result<String> {
@@ -275,6 +325,28 @@ pub fn app(
     sentry_web: Option<Dsn>,
     web_dir: &Path,
 ) -> Router {
+    app_with(
+        pool,
+        demo_mode,
+        voice,
+        sentry_web,
+        web_dir,
+        FaxCarrier::Demo,
+        SmsCarrier::Demo,
+    )
+}
+
+/// La aplicación, con los proveedores por los que salen los faxes y los mensajes de las clínicas de verdad.
+#[allow(clippy::too_many_arguments, reason = "solo la llama el arranque")]
+pub fn app_with(
+    pool: PgPool,
+    demo_mode: bool,
+    voice: Option<Voice>,
+    sentry_web: Option<Dsn>,
+    web_dir: &Path,
+    fax_carrier: FaxCarrier,
+    sms_carrier: SmsCarrier,
+) -> Router {
     // La página solo puede conectarse a esta aplicación, a su centralita y a donde avisa de sus errores.
     let connect = voice.as_ref().map_or("", |voice| &voice.ws_url);
     let errors = sentry_web
@@ -286,11 +358,36 @@ pub fn app(
     );
     let policy =
         HeaderValue::from_str(&policy).expect("una dirección de la configuración no es válida");
+    // Los documentos se guardan con la clave de los audios. La demo sin centralita usa una pública.
+    let key = voice
+        .as_ref()
+        .map(|voice| voice.store.key.clone())
+        .or_else(|| demo_mode.then(AudioKey::demo));
+    let fax = key.map(|key| {
+        Arc::new(FaxService {
+            key,
+            carrier: fax_carrier,
+        })
+    });
     let (router, _) = api(demo_mode).split_for_parts();
     let index = ServeFile::new(web_dir.join("index.html"));
+    // La página se pide siempre de nuevo: guardada, seguiría apuntando a archivos que ya no existen.
+    let pages = SetResponseHeader::if_not_present(
+        ServeDir::new(web_dir).fallback(index),
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-cache"),
+    );
+    // Qué compilación de la página se sirve. Una pestaña abierta la compara con la suya.
+    let version = std::fs::read_to_string(web_dir.join("version.txt"))
+        .ok()
+        .and_then(|text| HeaderValue::from_str(text.trim()).ok());
     let mut app = router
         .route("/api/{*rest}", any(|| async { StatusCode::NOT_FOUND }))
         .layer(middleware::from_fn(monitoring::watch))
+        .layer(SetResponseHeaderLayer::overriding(
+            HeaderName::from_static("x-app-version"),
+            version,
+        ))
         // Nada de la API se guarda en el navegador: puede llevar datos de personas.
         .layer(SetResponseHeaderLayer::overriding(
             header::CACHE_CONTROL,
@@ -300,10 +397,13 @@ pub fn app(
             pool,
             demo_mode,
             voice: voice.map(Arc::new),
+            fax,
+            sms: sms_carrier,
+            ads: AdsCarrier::Demo,
             // La biblioteca escribe «clave:@» cuando no hay contraseña.
             sentry_web: sentry_web.map(|dsn| dsn.to_string().replacen(":@", "@", 1).into()),
         })
-        .fallback_service(ServeDir::new(web_dir).fallback(index));
+        .fallback_service(pages);
     for (name, value) in SECURITY_HEADERS {
         app = app.layer(SetResponseHeaderLayer::overriding(
             HeaderName::from_static(name),

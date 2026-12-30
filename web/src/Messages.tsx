@@ -1,9 +1,12 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Bubbles } from "./Bubbles";
 import { api, type Schemas } from "./client";
-import { dateLocale, type Locale, messages } from "./i18n";
+import { type Locale, messages } from "./i18n";
 import { phoneText } from "./phoneText";
 import { Tabs } from "./Tabs";
+import { Field, Form } from "./Form";
+import { momentOf } from "./time";
+import { Empty } from "./Empty";
 
 /** A quién se escribe; puede no tener mensajes todavía. */
 export type Recipient = Pick<Schemas["Conversation"], "contact_id" | "contact" | "phone" | "location">;
@@ -23,11 +26,8 @@ export function Messages({ locale, to, onOpen, onRead }: MessagesProps) {
   const [list, setList] = useState<Schemas["Conversation"][] | null>(null);
   const [offline, setOffline] = useState(false);
   const t = messages[locale];
-  const time = new Intl.DateTimeFormat(dateLocale[locale], {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: "America/Chicago",
-  });
+  // En la lista, la fecha corta: el sitio es para el nombre y lo último que se dijo.
+  const time = { format: (at: Date) => momentOf(at, locale, "short") };
 
   const load = useCallback(async () => {
     const { data } = await api.GET("/api/conversations").catch(() => ({ data: undefined }));
@@ -61,17 +61,14 @@ export function Messages({ locale, to, onOpen, onRead }: MessagesProps) {
       </div>
       {!list && !offline && <p role="status">{t.loadingAccess}</p>}
       {list && rows.length === 0 && (
-        <div className="empty">
-          <p>{t.messagesEmpty}</p>
-          <p className="help">{t.messagesEmptyHelp}</p>
-        </div>
+        <Empty title={t.messagesEmpty} help={t.messagesEmptyHelp} />
       )}
       <ol className="tasks" aria-label={t.messages} style={{ gridTemplateRows: `repeat(${rows.length || 1}, auto) 1fr` }}>
         {rows.map((row) => {
           const open = row.contact_id === to?.contact_id;
           return (
             <li key={row.contact_id}>
-              <div className={open ? "row open" : "row"}>
+              <div className={`row conversation${open ? " open" : ""}${row.unread ? " unread" : ""}`}>
                 <Tabs name={row.contact} />
                 <div className="who-called">
                   <button type="button" aria-expanded={open} onClick={() => onOpen(row)}>
@@ -152,28 +149,31 @@ function Thread({ to, locale, onChange }: { to: Recipient; locale: Locale; onCha
           {phoneText(to.phone)}
         </a>
       </div>
-      {thread && <Bubbles list={thread.messages} mine={(message) => message.person != null} locale={locale} />}
-      {thread?.no_texts ? (
+      {thread && <Bubbles list={thread.messages} mine={(message) => message.person != null} showStatus locale={locale} />}
+      {thread && !thread.can_send ? (
+        <p className="message">{t.smsNotReady}</p>
+      ) : thread?.no_texts ? (
         <p className="message">{t.noTexts(to.contact)}</p>
       ) : (
-        <form onSubmit={(event) => void send(event)}>
-          <div className="actions" role="group" aria-label={t.templates}>
+        <Form t={t} onSubmit={(event) => void send(event)}>
+          <div className="templates" role="group" aria-label={t.templates}>
+            <p className="help">{t.templatesHelp}</p>
             {(["es", "en"] as const).map((language) => (
               <button
                 key={language}
                 type="button"
                 className="action quiet"
+                aria-label={t.templateIn[language]}
                 onClick={() => {
                   setText(messages[language].missedCallText(to.contact.split(" ")[0]!, to.location));
                   field.current?.focus();
                 }}
               >
-                {t.templateIn[language]}
+                {t.templateShort[language]}
               </button>
             ))}
           </div>
-          <label>
-            {t.message}
+          <Field label={t.message}>
             <textarea
               ref={field}
               required
@@ -182,7 +182,7 @@ function Thread({ to, locale, onChange }: { to: Recipient; locale: Locale; onCha
               value={text}
               onChange={(event) => setText(event.target.value)}
             />
-          </label>
+          </Field>
           <p className="help">{t.textWarning}</p>
           <button type="submit" className="action" disabled={busy || !text.trim()}>
             {t.send}
@@ -190,7 +190,7 @@ function Thread({ to, locale, onChange }: { to: Recipient; locale: Locale; onCha
           <p role="alert" className="message error">
             {failed && t.textFailed}
           </p>
-        </form>
+        </Form>
       )}
     </section>
   );

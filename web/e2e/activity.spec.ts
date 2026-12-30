@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { checkPage, enterAs, goTo, sectionLinks } from "./helpers";
+import { checkPage, enterAs, goTo, saveSettings, sectionLinks, openContact } from "./helpers";
 
 test.beforeEach(async ({ request }) => {
   expect((await request.post("/api/demo/reset")).ok()).toBe(true);
@@ -13,13 +13,15 @@ test("dirección ve qué pasó, quién lo hizo y el recorrido de cada llamada", 
   await page.getByRole("button", { name: "Salir" }).click();
 
   await enterAs(page, "Marcos Vidal");
+  // Hasta que la ficha no aparece no consta como vista: irse antes la deja fuera del registro.
+  await expect(page.getByRole("region", { name: "Ficha de Ana Ejemplo" })).toBeVisible();
   await goTo(page, "Ajustes");
   await page.getByRole("checkbox", { name: "Grabar las conversaciones" }).check();
-  await page.getByRole("button", { name: "Guardar ajustes" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Ajustes guardados" })).toBeVisible();
+  await saveSettings(page, "llamadas");
 
   await goTo(page, "Actividad");
-  const entries = page.locator(".day-log > ol > li");
+  // Hoy, encima de las citas de ejemplo de los días anteriores.
+  const entries = page.getByRole("region", { name: "Miércoles, 16 de diciembre de 2026" }).locator(":scope > ol > li");
   // La bandeja enseña la primera ficha al entrar: cuenta como vista.
   await expect(page.getByText("Lucía Ferrer vio la ficha")).toBeVisible();
   await expect(page.getByText("Marcos Vidal vio la ficha")).toBeVisible();
@@ -45,7 +47,8 @@ test("desde un contacto se abre su actividad, y al salir se olvida el filtro", a
   expect((await request.post("/api/demo/morning")).ok()).toBe(true);
   await enterAs(page, "Elena Duarte");
   await goTo(page, "Contactos");
-  await page.getByRole("button", { name: "Ver la actividad de Ana Ejemplo" }).first().click();
+  await openContact(page, "Ana Ejemplo");
+  await page.getByRole("button", { name: "Ver la actividad de Ana Ejemplo" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Actividad" })).toBeVisible();
   const search = page.getByRole("searchbox", { name: "Paciente" });
   await expect(search).toHaveValue("Ana Ejemplo");
@@ -57,6 +60,10 @@ test("desde un contacto se abre su actividad, y al salir se olvida el filtro", a
   await checkPage(page);
   await goTo(page, "Llamadas");
   await goTo(page, "Actividad");
+  // Quién consultó cada lista no sale hasta pedirlo: son muchas y tapan lo demás.
+  await expect(page.locator(".day-log").first()).toBeVisible();
+  await expect(page.getByText("Elena Duarte consultó la lista de contactos")).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "Ver también las listas consultadas" }).check();
   await expect(page.getByText("Elena Duarte consultó la lista de contactos")).toBeVisible();
   await expect(page.getByText("Elena Duarte consultó la lista de llamadas")).toBeVisible();
   await expect(search).toHaveValue("");

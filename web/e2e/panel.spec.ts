@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { checkPage, enterAs, goTo } from "./helpers";
+import { checkDays, checkPage, enterAs, goTo, openImport, tableRows } from "./helpers";
 
 test.beforeEach(async ({ request }) => {
   expect((await request.post("/api/demo/reset")).ok()).toBe(true);
@@ -14,9 +14,12 @@ test("importar el ejemplo enseña 540 netos y 3,6×, y repetirlo no cambia nada"
   const ads = row(page, "Campañas", "Google Ads");
   await expect(ads).toContainText("No se sabe");
   await expect(ads).toContainText("No se puede calcular");
+  // Y dice qué falta.
+  await expect(ads).toContainText("Falta el gasto");
 
   await goTo(page, "Movimientos");
   const save = page.getByRole("button", { name: "Guardar", exact: true });
+  await openImport(page);
   await page.getByRole("button", { name: "Poner un ejemplo" }).click();
   await expect(save).toBeDisabled();
   await page.getByRole("button", { name: "Comprobar" }).click();
@@ -29,6 +32,7 @@ test("importar el ejemplo enseña 540 netos y 3,6×, y repetirlo no cambia nada"
   await expect(ads).toContainText("3.6×");
 
   await goTo(page, "Movimientos");
+  await openImport(page);
   await page.getByRole("button", { name: "Poner un ejemplo" }).click();
   await page.getByRole("button", { name: "Comprobar" }).click();
   await save.click();
@@ -38,13 +42,16 @@ test("importar el ejemplo enseña 540 netos y 3,6×, y repetirlo no cambia nada"
 
   await page.getByRole("button", { name: "Google Ads" }).click();
   await expect(page.getByText("Solo los de Google Ads.")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Movimientos", exact: true }).getByRole("row")).toHaveCount(5);
+  const ledger = page.getByRole("region", { name: "Movimientos", exact: true });
+  await expect(tableRows(ledger)).toHaveCount(5);
+  await checkDays(ledger);
   await checkPage(page);
 });
 
 test("un archivo con errores no se guarda y explica cada línea", async ({ page }) => {
   await enterAs(page, "Jordan Blake");
   await goTo(page, "Movimientos");
+  await openImport(page);
   await page
     .getByLabel("Filas en formato CSV")
     .fill("id,kind,date,location,reference,amount\nx,spend,2026-12-01,Taller Sur,Google Ads,10");
@@ -58,11 +65,15 @@ test("la oferta falla si una sede paga más aunque la red ahorre", async ({ page
   await enterAs(page, "Jordan Blake");
   await goTo(page, "Oferta por clínica");
   const verdict = page.getByTestId("verdict");
-  await expect(verdict).toHaveText(/La oferta no vale: alguna clínica pagaría más\. Ahorro de toda la red: 15\s?%\./);
-  const proposed = page.getByLabel("Propuesta, USD al mes");
-  await proposed.fill("90");
+  await expect(verdict).toHaveText(/La oferta no vale: sale más cara en Taller Centro\. Ahorro de toda la red: 15\s?%\./);
+  // La cuota se cambia desde la fila de la sede.
+  const change = page.getByRole("button", { name: "Cambiar cuota de Taller Centro" });
+  await change.click();
+  await page.getByLabel("Propuesta, USD al mes").fill("90");
   await page.getByRole("button", { name: "Guardar cuota" }).click();
   await expect(verdict).toContainText("La oferta vale");
+  await expect(page.getByText("Cuota guardada.")).toBeVisible();
+  await change.click();
   await page.getByLabel("Paga hoy, USD al mes").fill("");
   await page.getByRole("button", { name: "Guardar cuota" }).click();
   await expect(verdict).toContainText("Oferta pendiente");

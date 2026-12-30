@@ -1,5 +1,6 @@
 import type { Schemas } from "./client";
-import { dateLocale, type Locale, messages } from "./i18n";
+import { type Locale, messages } from "./i18n";
+import { momentOf } from "./time";
 
 type Text = (typeof messages)["es"];
 
@@ -27,21 +28,21 @@ export function tellTask(change: Schemas["TaskChange"], who: string, t: Text, da
   }
 }
 
-type Detail = Pick<Schemas["TaskDetail"], "history" | "other_calls">;
+type Detail = Pick<Schemas["TaskDetail"], "history" | "other_calls" | "outbound_calls">;
 
 /** Lo que pasó con la persona, contado en frases y con lo último arriba. */
-export function pastEvents({ history, other_calls }: Detail, locale: Locale) {
+export function pastEvents({ history, other_calls, outbound_calls }: Detail, locale: Locale) {
   const t = messages[locale];
-  const time = new Intl.DateTimeFormat(dateLocale[locale], {
-    day: "numeric",
-    month: "short",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone: "America/Chicago",
-  });
+  const time = { format: (at: Date) => momentOf(at, locale, "short") };
   const day = (at: string) => time.format(new Date(at));
 
   return [
+    // Las que hizo el equipo desde el teléfono de la aplicación: las anota la centralita, no la persona.
+    // Van delante: en el mismo instante, devolver la llamada es lo último que pasó.
+    ...outbound_calls.map(({ at, person, seconds }) => {
+      const who = person ?? t.past.someone;
+      return { at, text: seconds == null ? t.past.dialedNoAnswer(who) : t.past.dialed(who, seconds) };
+    }),
     // En el mismo minuto, lo último que se anotó va arriba.
     ...history.map((event) => ({ at: event.at, text: tellTask(event.change, event.person ?? "", t, day) })).reverse(),
     ...other_calls.map((call) => ({ at: call.started_at, text: t.past.called(t.outcomes[call.outcome]) })),

@@ -15,9 +15,10 @@ const conversation: Schemas["Conversation"] = {
 };
 const thread: Schemas["Thread"] = {
   no_texts: false,
+  can_send: true,
   messages: [
-    { id: 1, body: "¿Le llamamos hoy?", at: "2026-12-16T14:59:00Z", person: "Lucía Ferrer" },
-    { id: 2, body: "Sí, a las cinco", at: "2026-12-16T15:00:00Z", person: null },
+    { id: 1, body: "¿Le llamamos hoy?", at: "2026-12-16T14:59:00Z", person: "Lucía Ferrer", status: "delivered" },
+    { id: 2, body: "Sí, a las cinco", at: "2026-12-16T15:00:00Z", person: null, status: "received" },
   ],
 };
 
@@ -74,7 +75,7 @@ test("si falla el envío, el texto no se pierde", async () => {
   show(
     {
       "GET /api/conversations": { body: [] },
-      "POST /api/contacts/ana/messages/open": { body: { no_texts: false, messages: [] } },
+      "POST /api/contacts/ana/messages/open": { body: { no_texts: false, can_send: true, messages: [] } },
       "POST /api/contacts/ana/messages": { status: 500 },
     },
     ana,
@@ -96,4 +97,31 @@ test("a quien pidió no recibir mensajes no se le puede escribir", async () => {
   );
   expect(await screen.findByText(/pidió no recibir mensajes/)).toBeTruthy();
   expect(screen.queryByLabelText("Mensaje")).toBeNull();
+});
+
+test("si las operadoras no han aprobado la clínica, enseña lo recibido y no deja escribir", async () => {
+  show(
+    {
+      "GET /api/conversations": { body: [conversation] },
+      "POST /api/contacts/ana/messages/open": { body: { ...thread, can_send: false } },
+    },
+    ana,
+  );
+  expect(await screen.findByText(/falta que las operadoras aprueben su registro/)).toBeTruthy();
+  expect(within(screen.getByRole("log")).getByText("Sí, a las cinco")).toBeTruthy();
+  expect(screen.queryByLabelText("Mensaje")).toBeNull();
+});
+
+test("lo que no se entregó lo dice junto al mensaje", async () => {
+  const failed = { id: 3, body: "¿Sigue en pie?", at: "2026-12-16T15:05:00Z", person: "Lucía Ferrer", status: "failed" as const };
+  show(
+    {
+      "GET /api/conversations": { body: [conversation] },
+      "POST /api/contacts/ana/messages/open": { body: { ...thread, messages: [...thread.messages, failed] } },
+    },
+    ana,
+  );
+  const bubble = (await screen.findByText("¿Sigue en pie?")).closest("li")!;
+  expect(bubble.textContent).toContain("No entregado: ese teléfono no recibe mensajes");
+  expect(screen.getByText("¿Le llamamos hoy?").closest("li")!.textContent).not.toContain("No entregado");
 });

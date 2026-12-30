@@ -3,6 +3,7 @@ import { Bubbles } from "./Bubbles";
 import { api, type Schemas } from "./client";
 import { type Locale, messages } from "./i18n";
 import { MAX_TEXT } from "./Messages";
+import { Field, Form } from "./Form";
 
 const REFRESH_MS = 2000;
 
@@ -39,11 +40,10 @@ export function Texts({ locale }: { locale: Locale }) {
     <section aria-labelledby="texts">
       <h2 id="texts">{t.messages}</h2>
       <Bubbles list={list} mine={(message) => message.person == null} locale={locale} />
-      <form onSubmit={(event) => void send(event)}>
-        <label>
-          {t.writeToClinic}
+      <Form t={t} onSubmit={(event) => void send(event)}>
+        <Field label={t.writeToClinic}>
           <textarea required rows={2} maxLength={MAX_TEXT} value={text} onChange={(event) => setText(event.target.value)} />
-        </label>
+        </Field>
         <p className="help">{t.stopHelp}</p>
         <button type="submit" className="action quiet" disabled={!text.trim()}>
           {t.send}
@@ -51,7 +51,7 @@ export function Texts({ locale }: { locale: Locale }) {
         <p role="alert" className="message error">
           {failed && t.textFailed}
         </p>
-      </form>
+      </Form>
     </section>
   );
 }

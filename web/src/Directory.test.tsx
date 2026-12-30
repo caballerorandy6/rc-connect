@@ -55,15 +55,18 @@ test("no deja elegir a quien está ocupado", async () => {
 
 test("se cierra al pulsar fuera o al salir con el tabulador", async () => {
   render(<><Directory {...props} colleagues={[tomas]} /><button type="button">Fuera</button></>);
-  await userEvent.click(toggle2());
+  await userEvent.click(toggle());
   await userEvent.click(document.body);
   expect(screen.queryByRole("dialog")).toBeNull();
-  await userEvent.click(toggle2());
+  await userEvent.click(toggle());
   await userEvent.tab();
   expect(screen.queryByRole("dialog")).not.toBeNull();
   await userEvent.tab();
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-/** Quien no tiene compañeros de clínica ve otro nombre en el botón. */
-const toggle2 = () => screen.getByRole("button", { name: "Buscar compañero" });
+test("el botón se llama igual aunque no haya compañeros de la propia clínica", () => {
+  render(<Directory {...props} colleagues={[tomas]} />);
+  expect(toggle()).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Buscar compañero" })).toBeNull();
+});

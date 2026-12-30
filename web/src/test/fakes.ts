@@ -5,12 +5,23 @@ type Routes = Record<string, { status?: number; body?: unknown }>;
 let routes: Routes = {};
 let sent: { route: string; body: unknown }[] = [];
 
+/** Un documento no es JSON: se guarda como llega. */
+function parse(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
 /** El cliente guarda `fetch` al cargarse, así que se cambia una vez, antes que nada (ver setup.ts). */
 export async function fakeFetch(request: Request): Promise<Response> {
-  const route = `${request.method} ${new URL(request.url).pathname}`;
+  const url = new URL(request.url);
+  const route = `${request.method} ${url.pathname}`;
   const text = await request.text();
-  sent.push({ route, body: text ? JSON.parse(text) : undefined });
-  const answer = routes[route] ?? { status: 404 };
+  sent.push({ route, body: text ? parse(text) : undefined });
+  // Una ruta escrita con su consulta responde solo a esa consulta.
+  const answer = routes[route + url.search] ?? routes[route] ?? { status: 404 };
   return Response.json(answer.body ?? {}, { status: answer.status ?? 200 });
 }
 
@@ -31,6 +42,8 @@ export const task = (changes: Partial<Schemas["Task"]> = {}): Schemas["Task"] =>
   contact_id: "ana",
   contact: "Ana Ejemplo",
   phone: "+17135550100",
+  texts: true,
+  in_call_mine: false,
   mine: false,
   can_release: false,
   opened_at: "2026-12-16T15:00:00Z",

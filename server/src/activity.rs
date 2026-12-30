@@ -2,7 +2,7 @@
 
 use axum::{
     Json,
-    extract::{Query, State},
+    extract::{Path, Query, State},
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -12,11 +12,14 @@ use uuid::Uuid;
 
 use crate::{
     access::{Permission, Scope},
-    audit::List,
+    appointments::Log,
+    audit::{self, AccountChange, List},
     auth::CurrentUser,
     calls::Outcome,
     error::{AppError, ErrorBody},
+    fax::FaxStatus,
     inbox::TaskChange,
+    reports::Tag,
     settings::Changed,
 };
 
@@ -27,6 +30,7 @@ const MAX_ENTRIES: usize = 200;
 #[sqlx(type_name = "text", rename_all = "snake_case")]
 pub enum ActivityKind {
     Call,
+    Outbound,
     Task,
     Correction,
     Message,
@@ -38,6 +42,12 @@ pub enum ActivityKind {
     List,
     Cost,
     Import,
+    Account,
+    Fax,
+    FaxOpen,
+    FaxFiled,
+    CallTag,
+    Appointment,
 }
 
 /// Sin el contenido de los mensajes ni de las notas: solo que los hubo.
@@ -50,6 +60,11 @@ pub enum What {
         /// Vacío mientras está en curso.
         seconds: Option<i32>,
         answered_by: Vec<String>,
+    },
+    /// Alguien del equipo llamó desde la aplicación.
+    Outbound {
+        /// Lo que hablaron. Vacío si no contestaron.
+        seconds: Option<i32>,
     },
     Task {
         change: TaskChange,
@@ -83,6 +98,35 @@ pub enum What {
     Import {
         added: i32,
     },
+    /// Creó una cuenta, o cambió permisos o contraseña.
+    Account {
+        change: AccountChange,
+        /// De quién es la cuenta.
+        about: String,
+    },
+    /// Llegó un fax o alguien lo envió. Sin persona: llegó.
+    Fax {
+        incoming: bool,
+        pages: Option<i32>,
+        status: FaxStatus,
+    },
+    /// Abrió el documento de un fax.
+    FaxOpen {
+        incoming: bool,
+    },
+    /// Archivó un fax en la ficha de un paciente, o lo sacó de ella.
+    FaxFiled {
+        removed: bool,
+    },
+    /// Puso o quitó una etiqueta de cita en una llamada.
+    CallTag {
+        tag: Tag,
+        removed: bool,
+    },
+    /// Agendó, movió o marcó una cita.
+    Appointment {
+        change: Log,
+    },
 }
 
 #[derive(Serialize, ToSchema, sqlx::FromRow)]
@@ -99,11 +143,23 @@ pub struct ActivityEntry {
     what: Jsonb<What>,
 }
 
+/// Una línea del historial de un paciente, con los audios de esa llamada que esta persona puede oír.
+#[derive(Serialize, ToSchema, sqlx::FromRow)]
+pub struct ContactEvent {
+    #[serde(flatten)]
+    #[sqlx(flatten)]
+    entry: ActivityEntry,
+    /// Dejó un mensaje de voz que se puede escuchar.
+    voicemail: bool,
+    /// La conversación está grabada y esta persona tiene permiso para oírla.
+    recording: bool,
+}
+
 /// Una opción de un filtro.
 #[derive(Serialize, ToSchema, sqlx::FromRow)]
 pub struct Choice {
-    id: Uuid,
-    name: String,
+    pub id: Uuid,
+    pub name: String,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -125,6 +181,8 @@ pub struct ActivityFilter {
     person: Option<Uuid>,
     /// Parte del nombre del paciente.
     contact: Option<String>,
+    /// Con quién consultó cada lista. Sin pedirlo no salen: son muchas y tapan lo demás.
+    lists: Option<bool>,
 }
 
 #[utoipa::path(get, path = "/api/activity", params(ActivityFilter), responses(
@@ -143,58 +201,24 @@ pub async fn activity(
     let mut connection = pool.acquire().await?;
     let mut entries: Vec<ActivityEntry> = sqlx::query_as(
         "SELECT x.id, x.at, u.name AS person, c.name AS contact, l.name AS location, x.what
-         FROM (
-             SELECT 'call-' || k.id AS id, k.started_at AS at, k.location_id, k.contact_id,
-                    NULL::uuid AS user_id, NULL::uuid AS organization_id,
-                    jsonb_build_object('kind', 'call', 'call_id', k.id, 'outcome', k.outcome,
-                        'seconds', floor(EXTRACT(EPOCH FROM k.ended_at - k.started_at))::int,
-                        'answered_by', ARRAY(
-                            SELECT u.name FROM call_answers a JOIN users u ON u.id = a.user_id
-                            WHERE a.call_id = k.id ORDER BY a.leg)) AS what
-             FROM calls k
-             UNION ALL
-             SELECT 'task-' || e.id, e.at, k.location_id, k.contact_id, e.user_id, NULL,
-                    jsonb_build_object('kind', 'task', 'change', e.detail - 'note')
-             FROM task_events e JOIN calls k ON k.id = e.call_id WHERE e.user_id IS NOT NULL
-             UNION ALL
-             SELECT 'correction-' || e.call_id || e.key, e.at, k.location_id, k.contact_id,
-                    (e.detail ->> 'by')::uuid, NULL,
-                    jsonb_build_object('kind', 'correction', 'call_id', k.id,
-                        'outcome', e.detail -> 'outcome', 'reason', e.detail -> 'reason')
-             FROM call_events e JOIN calls k ON k.id = e.call_id WHERE e.detail ->> 'kind' = 'corrected'
-             UNION ALL
-             SELECT 'message-' || m.id, m.at, m.location_id, m.contact_id, m.sent_by, NULL,
-                    jsonb_build_object('kind', 'message')
-             FROM messages m
-             UNION ALL
-             SELECT 'listen-' || a.id, a.at, a.location_id, a.contact_id, a.user_id, NULL,
-                    jsonb_build_object('kind', 'listen', 'voicemail', a.voicemail, 'allowed', a.allowed)
-             FROM recording_access a
-             UNION ALL
-             SELECT 'settings-' || s.id, s.at, s.location_id, NULL, s.user_id, NULL,
-                    jsonb_build_object('kind', 'settings', 'changed', s.changed)
-             FROM settings_changes s
-             UNION ALL
-             SELECT 'access-' || a.id, a.at, a.location_id, a.contact_id, a.user_id, a.organization_id,
-                    a.detail || jsonb_build_object('kind', a.kind)
-             FROM access_log a
-         ) x
+         FROM contact_events x
          LEFT JOIN locations l ON l.id = x.location_id
          LEFT JOIN contacts c ON c.id = x.contact_id
          LEFT JOIN users u ON u.id = x.user_id
          WHERE EXISTS (
              SELECT 1 FROM unnest($1::uuid[], $2::uuid[]) AS s (organization_id, location_id)
-             WHERE s.organization_id = COALESCE(l.organization_id, x.organization_id)
-               AND (s.location_id IS NULL OR s.location_id = l.id))
-           AND (x.what ->> 'kind' NOT IN ('listen', 'sign_in', 'rejected', 'list', 'cost', 'import') OR EXISTS (
+             WHERE s.organization_id = x.organization_id
+               AND (s.location_id IS NULL OR s.location_id = x.location_id))
+           AND (x.what ->> 'kind' NOT IN ('listen', 'sign_in', 'rejected', 'list', 'cost', 'import', 'account') OR EXISTS (
              SELECT 1 FROM unnest($3::uuid[], $4::uuid[]) AS s (organization_id, location_id)
-             WHERE s.organization_id = COALESCE(l.organization_id, x.organization_id)
-               AND (s.location_id IS NULL OR s.location_id = l.id)))
+             WHERE s.organization_id = x.organization_id
+               AND (s.location_id IS NULL OR s.location_id = x.location_id)))
            AND ($5::text IS NULL OR x.what ->> 'kind' = $5)
-           AND ($6::uuid IS NULL OR l.id = $6)
+           AND ($6::uuid IS NULL OR x.location_id = $6)
            AND ($7::uuid IS NULL OR x.user_id = $7 OR EXISTS (
              SELECT 1 FROM call_answers a WHERE a.call_id::text = x.what ->> 'call_id' AND a.user_id = $7))
            AND ($8::text IS NULL OR strpos(lower(c.name), lower($8)) > 0)
+           AND ($10 OR $5::text IS NOT NULL OR x.what ->> 'kind' <> 'list')
          -- En un mismo instante de la demo, la llamada es lo último: el reloj se para al acabar la anterior.
          ORDER BY x.at DESC, x.what ->> 'kind' = 'call' DESC, x.id DESC LIMIT $9",
     )
@@ -207,6 +231,7 @@ pub async fn activity(
     .bind(filter.person)
     .bind(filter.contact.as_deref().map(str::trim).filter(|name| !name.is_empty()))
     .bind(MAX_ENTRIES as i64 + 1)
+    .bind(filter.lists.unwrap_or(false))
     .fetch_all(&mut *connection)
     .await?;
     let more = entries.len() > MAX_ENTRIES;
@@ -241,4 +266,58 @@ pub async fn activity(
         people,
         locations,
     }))
+}
+
+/// Lo que pasó con un paciente: llamadas, mensajes y lo que hizo el equipo, con lo último arriba.
+/// Quién miró su ficha o escuchó sus audios no va aquí: eso se consulta en Actividad.
+#[utoipa::path(get, path = "/api/contacts/{id}/events", params(("id" = Uuid, Path)), responses(
+    (status = OK, body = Vec<ContactEvent>),
+    (status = UNAUTHORIZED, body = ErrorBody),
+    (status = FORBIDDEN, body = ErrorBody),
+    (status = NOT_FOUND, body = ErrorBody),
+))]
+pub async fn contact_events(
+    State(pool): State<PgPool>,
+    user: CurrentUser,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<ContactEvent>>, AppError> {
+    user.scope(Permission::SeeContacts)?;
+    let mut connection = pool.acquire().await?;
+    let (organization_id, location_id): (Uuid, Uuid) =
+        sqlx::query_as("SELECT organization_id, location_id FROM contacts WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&mut *connection)
+            .await?
+            .ok_or(AppError::NotFound)?;
+    if user
+        .roles_with(Permission::SeeContacts, organization_id, location_id)
+        .is_empty()
+    {
+        return Err(AppError::NotFound);
+    }
+    let entries = sqlx::query_as(
+        "SELECT x.id, x.at, u.name AS person, c.name AS contact, l.name AS location, x.what,
+                COALESCE(v.has_voicemail, false) AS voicemail,
+                COALESCE(v.has_recording, false) AND $3 AS recording
+         FROM contact_events x
+         JOIN contacts c ON c.id = x.contact_id
+         LEFT JOIN locations l ON l.id = x.location_id
+         LEFT JOIN users u ON u.id = x.user_id
+         LEFT JOIN voice_calls v
+                ON x.what ->> 'kind' = 'call' AND v.call_id::text = x.what ->> 'call_id'
+         WHERE x.contact_id = $1
+           AND x.what ->> 'kind' IN ('call', 'outbound', 'task', 'correction', 'message', 'fax', 'appointment')
+         ORDER BY x.at DESC, x.what ->> 'kind' = 'call' DESC, x.id DESC LIMIT $2",
+    )
+    .bind(id)
+    .bind(MAX_ENTRIES as i64)
+    .bind(
+        !user
+            .roles_with(Permission::HearRecordings, organization_id, location_id)
+            .is_empty(),
+    )
+    .fetch_all(&mut *connection)
+    .await?;
+    audit::viewed(&mut connection, user.id, id).await?;
+    Ok(Json(entries))
 }

@@ -21,6 +21,7 @@
               "type": "string",
               "enum": [
                 "call",
+                "outbound",
                 "task",
                 "correction",
                 "message",
@@ -31,7 +32,13 @@
                 "rejected",
                 "list",
                 "cost",
-                "import"
+                "import",
+                "account",
+                "fax",
+                "fax_open",
+                "fax_filed",
+                "call_tag",
+                "appointment"
               ]
             }
           },
@@ -61,6 +68,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "lists",
+            "in": "query",
+            "description": "Con quién consultó cada lista. Sin pedirlo no salen: son muchas y tapan lo demás.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -83,6 +99,171 @@
             }
           },
           "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/appointment-clinics": {
+      "get": {
+        "operationId": "agenda_clinics",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AgendaClinic"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/appointments/{id}": {
+      "put": {
+        "operationId": "reschedule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppointmentChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/appointments/{id}/status": {
+      "put": {
+        "operationId": "set_status",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatusChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Appointment"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -355,6 +536,63 @@
         }
       }
     },
+    "/api/calls/{id}/tags": {
+      "put": {
+        "summary": "Deja la llamada con esas etiquetas y ninguna más. La pone quien puede ver la llamada.",
+        "operationId": "set_tags",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Tags"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/calls/{id}/voicemail": {
       "get": {
         "summary": "El mensaje de voz lo oye quien puede devolver la llamada.",
@@ -478,6 +716,58 @@
             }
           }
         }
+      },
+      "post": {
+        "summary": "Da de alta una clínica en la empresa. Empieza sin horario, sin números y con todo apagado:\nlos números los pone quien administra el servidor cuando la operadora los entrega.",
+        "operationId": "add_clinic",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewClinic"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Created"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/clinics/{id}": {
@@ -533,6 +823,283 @@
               }
             }
           },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/clinics/{id}/appointments": {
+      "get": {
+        "operationId": "agenda",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "day",
+                "week"
+              ]
+            }
+          },
+          {
+            "name": "day",
+            "in": "query",
+            "description": "Un día cualquiera de lo que se quiere ver, en la hora de la clínica.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Agenda"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "book",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAppointment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/clinics/{id}/appointments/missed": {
+      "get": {
+        "summary": "Los pacientes que no vinieron estos días y no tienen otra cita después: para volver a llamarlos.",
+        "operationId": "missed",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Appointment"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/clinics/{id}/faxes": {
+      "post": {
+        "summary": "Envía un PDF por fax desde una clínica. El documento va tal cual en el cuerpo.",
+        "operationId": "send",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "El número de fax al que va.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "contact",
+            "in": "query",
+            "description": "En la ficha de qué paciente se archiva.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/pdf": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sent"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {},
           "422": {
             "content": {
               "application/json": {
@@ -602,6 +1169,64 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Contact"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/contacts/{id}/events": {
+      "get": {
+        "summary": "Lo que pasó con un paciente: llamadas, mensajes y lo que hizo el equipo, con lo último arriba.\nQuién miró su ficha o escuchó sus audios no va aquí: eso se consulta en Actividad.",
+        "operationId": "contact_events",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ContactEvent"
+                  }
                 }
               }
             }
@@ -802,7 +1427,7 @@
     },
     "/api/demo/calls": {
       "post": {
-        "summary": "Simula una llamada en la primera sede de la demo y mueve el reloj hasta que termina.",
+        "summary": "Simula una llamada en la primera sede de la demo, o en la del número de origen que se marque,\ny mueve el reloj hasta que termina.",
         "operationId": "simulate",
         "requestBody": {
           "content": {
@@ -820,6 +1445,15 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Simulated"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -869,6 +1503,82 @@
             }
           },
           "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/demo/conversions": {
+      "get": {
+        "summary": "En la demo no se avisa a nadie: aquí se ve lo que se habría enviado.",
+        "operationId": "demo_conversions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DemoConversion"
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/demo/emails": {
+      "get": {
+        "summary": "Los avisos que habrían salido, con el último arriba.",
+        "operationId": "demo_emails",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Email"
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/demo/faxes": {
+      "post": {
+        "summary": "Llega un fax inventado a la primera clínica de la demo que tiene fax.",
+        "operationId": "demo_receive",
+        "responses": {
+          "204": {},
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -932,6 +1642,33 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DemoPeople"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/demo/report": {
+      "post": {
+        "summary": "En la demo, el informe de lo que va de semana sale al momento, sin esperar al lunes.",
+        "operationId": "demo_send",
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -1018,6 +1755,148 @@
             }
           },
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/faxes": {
+      "get": {
+        "operationId": "faxes",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaxList"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/faxes/{id}/contact": {
+      "put": {
+        "summary": "Archiva el fax en la ficha de un paciente de esa clínica, o lo saca de ella.",
+        "operationId": "file_under",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Filed"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/faxes/{id}/file": {
+      "get": {
+        "summary": "El documento. Cada vez que alguien lo abre queda anotado.",
+        "operationId": "file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -1181,6 +2060,24 @@
         }
       }
     },
+    "/api/lock": {
+      "post": {
+        "summary": "Esconde los datos hasta que vuelva a poner su contraseña. La sesión sigue: el teléfono no se apaga.",
+        "operationId": "lock",
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/login": {
       "post": {
         "operationId": "login",
@@ -1197,6 +2094,16 @@
         "responses": {
           "204": {},
           "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "La contraseña es correcta; falta el código del móvil",
             "content": {
               "application/json": {
                 "schema": {
@@ -1259,6 +2166,41 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Monitoring"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/numbers": {
+      "get": {
+        "summary": "Los números por origen y cuántas llamadas ha traído cada uno. Sin nada de quien llamó.",
+        "operationId": "numbers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NumberList"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -1368,6 +2310,298 @@
         }
       }
     },
+    "/api/password": {
+      "post": {
+        "summary": "Cada persona cambia la suya. Cierra sus otras sesiones.",
+        "operationId": "change_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPassword"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/password/forgot": {
+      "post": {
+        "summary": "Quien olvidó su contraseña recibe una temporal por correo. Contesta siempre lo mismo, exista o\nno la cuenta. La contraseña de siempre sigue valiendo: pedirlo en nombre de otro no le quita nada.",
+        "operationId": "forgot",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Forgot"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {}
+        }
+      }
+    },
+    "/api/people": {
+      "get": {
+        "operationId": "people",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Team"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "add",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPerson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Temporary"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/people/{id}/access": {
+      "put": {
+        "operationId": "set_access",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAccess"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/people/{id}/password": {
+      "post": {
+        "summary": "Otra contraseña temporal para quien olvidó la suya. Cierra sus sesiones.",
+        "operationId": "reset_password",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reset"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Temporary"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/phone": {
       "get": {
         "operationId": "phone",
@@ -1382,6 +2616,108 @@
             }
           },
           "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/platform/clinics": {
+      "get": {
+        "operationId": "platform_clinics",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PlatformClinic"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/platform/clinics/{id}/numbers": {
+      "put": {
+        "operationId": "set_numbers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Numbers"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -1419,6 +2755,51 @@
             }
           },
           "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/public/visits": {
+      "post": {
+        "summary": "La web de una clínica pregunta qué número enseñar. La llama cualquiera, desde cualquier\npágina: por eso no devuelve más que un número y no guarda nada del visitante.",
+        "operationId": "visit",
+        "requestBody": {
+          "content": {
+            "text/plain": {
+              "schema": {
+                "$ref": "#/components/schemas/Visit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Assigned"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -1478,6 +2859,81 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reports/weekly": {
+      "get": {
+        "summary": "El informe de una semana. Lo ven dirección, supervisión y marketing, cada cual de sus clínicas.",
+        "operationId": "weekly",
+        "parameters": [
+          {
+            "name": "location_id",
+            "in": "query",
+            "description": "Sin clínica: la primera de las suyas.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "week",
+            "in": "query",
+            "description": "El lunes de la semana. Sin fecha: la semana en curso.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Report"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -1658,10 +3114,262 @@
           }
         }
       }
+    },
+    "/api/two-step/confirm": {
+      "post": {
+        "summary": "Con un código correcto, la verificación queda activada.",
+        "operationId": "confirm",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Code"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/two-step/off": {
+      "post": {
+        "summary": "Quitarla pide la contraseña: no basta con encontrarse la sesión abierta.",
+        "operationId": "off",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithPassword"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/two-step/start": {
+      "post": {
+        "summary": "Prepara una clave nueva. No vale para entrar hasta confirmar un código.",
+        "operationId": "start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithPassword"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Setup"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/unlock": {
+      "post": {
+        "summary": "Los intentos cuentan igual que al entrar: demasiados seguidos y hay que esperar.",
+        "operationId": "unlock",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Unlock"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/voice-calls/{voice_id}": {
+      "get": {
+        "summary": "La llamada con el identificador que le dio la centralita. Solo si es de una clínica de esta persona.\nVacío mientras la centralita no la ha anotado: el teléfono suena antes de que llegue aquí, y preguntar\npronto no es un error.",
+        "operationId": "live_call",
+        "parameters": [
+          {
+            "name": "voice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/LiveCall"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "Access": {
+        "type": "object",
+        "description": "Lo que una persona puede hacer en una clínica, o en toda la empresa si no hay clínica.",
+        "required": [
+          "role",
+          "can_hear_recordings"
+        ],
+        "properties": {
+          "can_hear_recordings": {
+            "type": "boolean"
+          },
+          "location_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        }
+      },
+      "AccountChange": {
+        "type": "string",
+        "enum": [
+          "created",
+          "access",
+          "removed",
+          "password_reset",
+          "password",
+          "two_step_on",
+          "two_step_off"
+        ]
+      },
       "Action": {
         "oneOf": [
           {
@@ -1865,6 +3573,225 @@
           }
         }
       },
+      "Agenda": {
+        "type": "object",
+        "required": [
+          "now",
+          "from",
+          "to",
+          "timezone",
+          "appointments",
+          "providers",
+          "suggested_start"
+        ],
+        "properties": {
+          "appointments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Appointment"
+            },
+            "description": "En orden de hora. Las canceladas también: la pantalla las muestra apagadas."
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Desde y hasta cuándo, en la hora de la clínica."
+          },
+          "now": {
+            "type": "string",
+            "format": "date-time",
+            "description": "La hora de ahora. En la demo es la de su reloj, no la del equipo."
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Con quién se ha citado últimamente en esta clínica, para no escribirlo cada vez."
+          },
+          "suggested_start": {
+            "type": "string",
+            "format": "date-time",
+            "description": "La hora que se propone para una cita nueva: el siguiente cuarto de hora con la clínica abierta,\ncontando desde ahora o, si lo que se mira es más adelante, desde su primer día."
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AgendaClinic": {
+        "type": "object",
+        "description": "Una clínica de esta persona con la agenda encendida.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "AgendaTotals": {
+        "type": "object",
+        "description": "Las citas de la semana, solo en las clínicas con la agenda encendida. Solo totales.",
+        "required": [
+          "from_calls",
+          "without_call",
+          "attended",
+          "missed",
+          "cancelled",
+          "unmarked"
+        ],
+        "properties": {
+          "attended": {
+            "type": "integer",
+            "format": "int64",
+            "description": "De las citas que caían esta semana, cuántas vinieron."
+          },
+          "cancelled": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "from_calls": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Agendadas esta semana unidas a una llamada: durante ella, después o desde la bandeja."
+          },
+          "missed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unmarked": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Ya pasó la hora y nadie marcó si vino."
+          },
+          "without_call": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Agendadas esta semana sin llamada: en el mostrador o por otro camino."
+          }
+        }
+      },
+      "Appointment": {
+        "type": "object",
+        "description": "Una cita, con el paciente y quién la agendó.",
+        "required": [
+          "id",
+          "location_id",
+          "contact_id",
+          "contact",
+          "phone",
+          "starts_at",
+          "minutes",
+          "provider",
+          "reason",
+          "status",
+          "booked_at"
+        ],
+        "properties": {
+          "booked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "booked_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Quién la agendó. Vacío: la trajo la aplicación de la bandeja."
+          },
+          "call_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "La llamada de la que salió. Vacío: se agendó sin llamada."
+          },
+          "contact": {
+            "type": "string"
+          },
+          "contact_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "minutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string",
+            "description": "Con quién. Vacío: no se dijo."
+          },
+          "reason": {
+            "type": "string"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          }
+        }
+      },
+      "AppointmentChange": {
+        "type": "object",
+        "description": "Lo que se puede cambiar de una cita pendiente.",
+        "required": [
+          "starts_at",
+          "minutes"
+        ],
+        "properties": {
+          "minutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Assigned": {
+        "type": "object",
+        "required": [
+          "number"
+        ],
+        "properties": {
+          "number": {
+            "type": "string",
+            "description": "El número que debe enseñar la web a este visitante."
+          }
+        }
+      },
       "AttemptResult": {
         "type": "string",
         "enum": [
@@ -1878,15 +3805,22 @@
         "type": "object",
         "required": [
           "id",
+          "location_id",
           "location",
+          "agenda",
           "started_at",
           "outcome",
           "original_outcome",
           "legs",
           "answered_by",
-          "recorded"
+          "recorded",
+          "tags"
         ],
         "properties": {
+          "agenda": {
+            "type": "boolean",
+            "description": "La clínica usa la agenda de citas."
+          },
           "answered_by": {
             "type": "array",
             "items": {
@@ -1900,6 +3834,13 @@
               "null"
             ],
             "description": "Sin nombre: no se sabe quién llamó."
+          },
+          "contact_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "dialed": {
             "type": [
@@ -1926,6 +3867,10 @@
           "location": {
             "type": "string"
           },
+          "location_id": {
+            "type": "string",
+            "format": "uuid"
+          },
           "original_outcome": {
             "$ref": "#/components/schemas/Outcome"
           },
@@ -1939,6 +3884,13 @@
           "started_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Tag"
+            },
+            "description": "Si pidió cita y si quedó agendada."
           }
         }
       },
@@ -2090,12 +4042,27 @@
       "Changed": {
         "type": "string",
         "enum": [
+          "created",
+          "numbers",
           "record_on",
           "record_off",
           "menu_on",
           "menu_off",
           "hours",
-          "closed_days"
+          "closed_days",
+          "texting_on",
+          "texting_off",
+          "fax_on",
+          "fax_off",
+          "appointments_on",
+          "appointments_off",
+          "fax_email",
+          "fax_attach_on",
+          "fax_attach_off",
+          "voicemail_email",
+          "report_email",
+          "forwarding",
+          "on_call"
         ]
       },
       "Choice": {
@@ -2125,9 +4092,30 @@
             "required": [
               "id",
               "location",
-              "open_now"
+              "sms_registration",
+              "open_now",
+              "can_set_modules",
+              "forward_options"
             ],
             "properties": {
+              "can_set_modules": {
+                "type": "boolean",
+                "description": "Esta persona puede encender y apagar partes de la aplicación, y decidir los desvíos."
+              },
+              "fax_number": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "El fax de la clínica, si tiene."
+              },
+              "forward_options": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ForwardOption"
+                },
+                "description": "Las otras clínicas de la red en las que puede sonar una llamada desviada."
+              },
               "id": {
                 "type": "string",
                 "format": "uuid"
@@ -2152,6 +4140,17 @@
                 ],
                 "format": "date-time",
                 "description": "Cuándo vuelve a abrir, si está cerrada."
+              },
+              "sms_number": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Desde qué número escribe la clínica, si tiene."
+              },
+              "sms_registration": {
+                "$ref": "#/components/schemas/SmsRegistration",
+                "description": "Sin la aprobación de las operadoras, la clínica recibe mensajes pero no los envía."
               }
             }
           }
@@ -2212,6 +4211,18 @@
           }
         }
       },
+      "Code": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 12
+          }
+        }
+      },
       "Colleague": {
         "type": "object",
         "required": [
@@ -2244,12 +4255,19 @@
         "type": "object",
         "required": [
           "id",
+          "location_id",
           "location",
           "name",
           "phone",
+          "texts",
+          "agenda",
           "notes"
         ],
         "properties": {
+          "agenda": {
+            "type": "boolean",
+            "description": "La clínica usa la agenda de citas."
+          },
           "campaign": {
             "type": [
               "string",
@@ -2262,6 +4280,10 @@
           },
           "location": {
             "type": "string"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid"
           },
           "name": {
             "type": "string"
@@ -2279,8 +4301,37 @@
             ],
             "format": "uuid",
             "description": "Solo aparece si la persona puede escucharla."
+          },
+          "texts": {
+            "type": "boolean",
+            "description": "La clínica usa los mensajes de texto."
           }
         }
+      },
+      "ContactEvent": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ActivityEntry"
+          },
+          {
+            "type": "object",
+            "required": [
+              "voicemail",
+              "recording"
+            ],
+            "properties": {
+              "recording": {
+                "type": "boolean",
+                "description": "La conversación está grabada y esta persona tiene permiso para oírla."
+              },
+              "voicemail": {
+                "type": "boolean",
+                "description": "Dejó un mensaje de voz que se puede escuchar."
+              }
+            }
+          }
+        ],
+        "description": "Una línea del historial de un paciente, con los audios de esa llamada que esta persona puede oír."
       },
       "Conversation": {
         "type": "object",
@@ -2342,6 +4393,18 @@
           }
         }
       },
+      "Created": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "DemoCaller": {
         "type": "object",
         "description": "El teléfono inventado desde el que llama el paciente de la demo.",
@@ -2358,6 +4421,37 @@
             "items": {
               "$ref": "#/components/schemas/Line"
             }
+          }
+        }
+      },
+      "DemoConversion": {
+        "type": "object",
+        "description": "Un aviso a Google Ads, sin quién llamó.",
+        "required": [
+          "campaign",
+          "location",
+          "has_click",
+          "at",
+          "status"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "campaign": {
+            "type": "string"
+          },
+          "has_click": {
+            "type": "boolean",
+            "description": "Llevaba el clic del anuncio."
+          },
+          "location": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "pending, sent o failed."
           }
         }
       },
@@ -2402,6 +4496,35 @@
             }
           },
           "name": {
+            "type": "string"
+          }
+        }
+      },
+      "Email": {
+        "type": "object",
+        "required": [
+          "id",
+          "recipient",
+          "subject",
+          "body",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "body": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "recipient": {
+            "type": "string"
+          },
+          "subject": {
             "type": "string"
           }
         }
@@ -2526,6 +4649,21 @@
                 "type": "string",
                 "enum": [
                   "closed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Pasa a sonar en otra clínica de la red.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "forwarded"
                 ]
               }
             }
@@ -2709,6 +4847,214 @@
         ],
         "description": "Cada destino que se intenta es un tramo de la misma llamada."
       },
+      "Fax": {
+        "type": "object",
+        "required": [
+          "id",
+          "location_id",
+          "location",
+          "incoming",
+          "number",
+          "status",
+          "at",
+          "is_read"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "contact": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contact_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "En la ficha de qué paciente está archivado."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "incoming": {
+            "type": "boolean"
+          },
+          "is_read": {
+            "type": "boolean",
+            "description": "Alguien ya abrió este fax recibido."
+          },
+          "location": {
+            "type": "string"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string",
+            "description": "El número del otro lado."
+          },
+          "pages": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Vacío: no se pudieron contar."
+          },
+          "person": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Quién lo envió. Vacío en los recibidos."
+          },
+          "status": {
+            "$ref": "#/components/schemas/FaxStatus"
+          }
+        }
+      },
+      "FaxClinic": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "El fax de la clínica. Vacío: todavía no tiene número."
+          }
+        }
+      },
+      "FaxList": {
+        "type": "object",
+        "required": [
+          "clinics",
+          "faxes"
+        ],
+        "properties": {
+          "clinics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FaxClinic"
+            },
+            "description": "Las clínicas de esta persona que usan el fax."
+          },
+          "faxes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Fax"
+            },
+            "description": "Del más reciente al más antiguo."
+          }
+        }
+      },
+      "FaxStatus": {
+        "type": "string",
+        "enum": [
+          "received",
+          "sending",
+          "sent",
+          "failed"
+        ]
+      },
+      "Figures": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Totals"
+          },
+          {
+            "type": "object",
+            "required": [
+              "sources",
+              "people"
+            ],
+            "properties": {
+              "appointments": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AgendaTotals",
+                    "description": "Vacío: la clínica no usa la agenda."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "people": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PersonLine"
+                }
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SourceLine"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "Filed": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Vacío: lo saca de la ficha en la que estaba."
+          }
+        }
+      },
+      "Forgot": {
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254
+          }
+        }
+      },
+      "ForwardOption": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "Health": {
         "type": "object",
         "required": [
@@ -2804,8 +5150,49 @@
         "type": "string",
         "enum": [
           "contacts",
-          "calls"
+          "calls",
+          "faxes",
+          "appointments"
         ]
+      },
+      "LiveCall": {
+        "type": "object",
+        "description": "La llamada que suena o se está hablando, para agendar desde ella.",
+        "required": [
+          "call_id",
+          "location_id",
+          "agenda"
+        ],
+        "properties": {
+          "agenda": {
+            "type": "boolean",
+            "description": "La clínica usa la agenda de citas."
+          },
+          "call_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contact_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Vacío: no se sabe quién llama."
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "next_appointment_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Su próxima cita pendiente. Vacío: no tiene ninguna, o no se sabe quién llama."
+          }
+        }
       },
       "LocationResult": {
         "type": "object",
@@ -2848,6 +5235,105 @@
           }
         }
       },
+      "Log": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "starts_at",
+              "minutes",
+              "change"
+            ],
+            "properties": {
+              "call_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "La llamada de la que salió. Vacío: sin llamada."
+              },
+              "change": {
+                "type": "string",
+                "enum": [
+                  "booked"
+                ]
+              },
+              "minutes": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "starts_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "La movió o cambió sus datos.",
+            "required": [
+              "from",
+              "to",
+              "minutes",
+              "provider",
+              "reason",
+              "change"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "changed"
+                ]
+              },
+              "from": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "minutes": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "provider": {
+                "type": "boolean",
+                "description": "Cambió con quién."
+              },
+              "reason": {
+                "type": "boolean",
+                "description": "Cambió el motivo."
+              },
+              "to": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "from",
+              "to",
+              "change"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "status"
+                ]
+              },
+              "from": {
+                "$ref": "#/components/schemas/Status"
+              },
+              "to": {
+                "$ref": "#/components/schemas/Status"
+              }
+            }
+          }
+        ],
+        "description": "Qué se hizo con una cita. Sin el motivo: es del paciente y ya está en la cita."
+      },
       "Login": {
         "type": "object",
         "required": [
@@ -2855,6 +5341,14 @@
           "password"
         ],
         "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "El código del móvil, si la cuenta tiene verificación en dos pasos.",
+            "maxLength": 12
+          },
           "email": {
             "type": "string",
             "maxLength": 254
@@ -2871,7 +5365,12 @@
           "name",
           "email",
           "is_platform_admin",
-          "memberships"
+          "must_change_password",
+          "locked",
+          "two_step",
+          "lock_after_seconds",
+          "memberships",
+          "modules"
         ],
         "properties": {
           "email": {
@@ -2880,20 +5379,46 @@
           "is_platform_admin": {
             "type": "boolean"
           },
+          "lock_after_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Segundos sin tocar la pantalla tras los que se bloquea sola.",
+            "minimum": 0
+          },
+          "locked": {
+            "type": "boolean",
+            "description": "La pantalla está bloqueada: solo queda el teléfono hasta que ponga su contraseña."
+          },
           "memberships": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Membership"
             }
           },
+          "modules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Module"
+            },
+            "description": "Lo que usa alguna de las clínicas que atiende. La pantalla esconde el resto."
+          },
+          "must_change_password": {
+            "type": "boolean",
+            "description": "Tiene que poner su propia contraseña antes de seguir."
+          },
           "name": {
             "type": "string"
+          },
+          "two_step": {
+            "type": "boolean",
+            "description": "Entra con contraseña y con un código del móvil."
           }
         }
       },
       "Membership": {
         "type": "object",
         "required": [
+          "organization_id",
           "organization",
           "role",
           "can_hear_recordings"
@@ -2912,10 +5437,22 @@
           "organization": {
             "type": "string"
           },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
           "role": {
             "$ref": "#/components/schemas/Role"
           }
         }
+      },
+      "Module": {
+        "type": "string",
+        "enum": [
+          "fax",
+          "texting",
+          "appointments"
+        ]
       },
       "Monitoring": {
         "type": "object",
@@ -2975,6 +5512,84 @@
           }
         }
       },
+      "NewAccess": {
+        "type": "object",
+        "required": [
+          "organization_id",
+          "access"
+        ],
+        "properties": {
+          "access": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Access"
+            },
+            "description": "Vacío: deja de tener acceso a esta empresa."
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "NewAppointment": {
+        "type": "object",
+        "required": [
+          "contact_id",
+          "starts_at",
+          "minutes"
+        ],
+        "properties": {
+          "call_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "La llamada de la que sale, si sale de una. Tiene que ser de la misma clínica."
+          },
+          "contact_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "duplicate_ok": {
+            "type": "boolean",
+            "description": "Ya se avisó de que ese paciente tiene otra cita pendiente a esa misma hora, y se guarda igual."
+          },
+          "minutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "NewClinic": {
+        "type": "object",
+        "required": [
+          "organization_id",
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "NewMessage": {
         "type": "object",
         "required": [
@@ -2985,6 +5600,111 @@
             "type": "string",
             "maxLength": 480,
             "minLength": 1
+          }
+        }
+      },
+      "NewPassword": {
+        "type": "object",
+        "required": [
+          "current",
+          "new"
+        ],
+        "properties": {
+          "current": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "new": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 12
+          }
+        }
+      },
+      "NewPerson": {
+        "type": "object",
+        "required": [
+          "organization_id",
+          "name",
+          "email",
+          "access"
+        ],
+        "properties": {
+          "access": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Access"
+            }
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 254
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "NumberList": {
+        "type": "object",
+        "required": [
+          "sites",
+          "numbers"
+        ],
+        "properties": {
+          "numbers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrackingNumber"
+            }
+          },
+          "sites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Site"
+            }
+          }
+        }
+      },
+      "Numbers": {
+        "type": "object",
+        "required": [
+          "voice",
+          "tracking"
+        ],
+        "properties": {
+          "fax_number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sms_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Desde el que escribe la clínica. Puede ser uno de los de voz."
+          },
+          "tracking": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Origin"
+            },
+            "description": "Los que dicen de dónde viene quien llama: anuncios, ficha de Google y web."
+          },
+          "voice": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Los números a los que llaman los pacientes."
           }
         }
       },
@@ -3074,6 +5794,28 @@
           }
         }
       },
+      "Origin": {
+        "type": "object",
+        "required": [
+          "number",
+          "source",
+          "campaign"
+        ],
+        "properties": {
+          "campaign": {
+            "type": "string",
+            "description": "El nombre con el que sale en Resultados.",
+            "maxLength": 60,
+            "minLength": 1
+          },
+          "number": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          }
+        }
+      },
       "OtherCall": {
         "type": "object",
         "description": "Otra llamada de la misma persona a la misma sede.",
@@ -3093,6 +5835,34 @@
           "started_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "OutboundCall": {
+        "type": "object",
+        "description": "Una llamada que alguien del equipo le hizo desde la aplicación, ya terminada.",
+        "required": [
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "person": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Sin persona: quien marcó ya no está en la empresa."
+          },
+          "seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Lo que hablaron. Vacío si no contestaron."
           }
         }
       },
@@ -3124,6 +5894,84 @@
             "items": {
               "$ref": "#/components/schemas/Organization"
             }
+          }
+        }
+      },
+      "Person": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "email",
+          "is_you",
+          "is_owner",
+          "pending",
+          "access"
+        ],
+        "properties": {
+          "access": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Access"
+            }
+          },
+          "email": {
+            "type": "string"
+          },
+          "extension": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Su puesto de teléfono, si atiende llamadas."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "is_owner": {
+            "type": "boolean",
+            "description": "Dirige la empresa: sus permisos no se tocan desde aquí."
+          },
+          "is_you": {
+            "type": "boolean",
+            "description": "Es quien consulta: no cambia sus propios permisos."
+          },
+          "name": {
+            "type": "string"
+          },
+          "pending": {
+            "type": "boolean",
+            "description": "Todavía no ha cambiado la contraseña temporal."
+          }
+        }
+      },
+      "PersonLine": {
+        "type": "object",
+        "required": [
+          "name",
+          "answered",
+          "seconds",
+          "outbound"
+        ],
+        "properties": {
+          "answered": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Llamadas que contestó."
+          },
+          "name": {
+            "type": "string"
+          },
+          "outbound": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Llamadas que hizo."
+          },
+          "seconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Lo que duraron esas llamadas."
           }
         }
       },
@@ -3161,13 +6009,18 @@
           "extension",
           "password",
           "ws_url",
-          "turn_url"
+          "turn_url",
+          "turn_password"
         ],
         "properties": {
           "extension": {
             "type": "string"
           },
           "password": {
+            "type": "string",
+            "description": "La clave de este puesto, y de ningún otro."
+          },
+          "turn_password": {
             "type": "string"
           },
           "turn_url": {
@@ -3184,7 +6037,8 @@
           "days",
           "closed_days",
           "menu",
-          "record"
+          "record",
+          "modules"
         ],
         "properties": {
           "closed_days": {
@@ -3202,15 +6056,98 @@
             },
             "description": "Los días que abre. Vacío: sin horario, siempre suena."
           },
+          "fax_attach": {
+            "type": "boolean",
+            "description": "El aviso de un fax lleva el documento adjunto. Si no, solo dice que ha llegado."
+          },
+          "fax_email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A quién se avisa por correo cuando llega un fax. Vacío: a nadie."
+          },
+          "forward_closed_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Con la clínica cerrada, suena en esta otra antes de ir al buzón. Vacío: buzón."
+          },
+          "forward_unanswered_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Si en la clínica nadie contesta, suena en esta otra antes de ir al buzón. Vacío: buzón."
+          },
           "menu": {
             "type": "boolean",
             "description": "Ofrece «citas» y «facturación» antes de sonar."
           },
+          "modules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Module"
+            },
+            "description": "Las partes de la aplicación que usa esta clínica. Solo dirección las cambia.",
+            "uniqueItems": true
+          },
+          "oncall_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "El teléfono de guardia: con la clínica cerrada, suena ahí antes que nada. Vacío: no hay."
+          },
           "record": {
             "type": "boolean",
             "description": "Graba las conversaciones. Quien llama oye antes un aviso."
+          },
+          "report_email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A quién se envía cada lunes el informe de la semana. Vacío: a nadie."
+          },
+          "voicemail_email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A quién se avisa por correo cuando dejan un mensaje de voz. Vacío: a nadie."
           }
         }
+      },
+      "PlatformClinic": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Numbers"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "organization",
+              "location"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "location": {
+                "type": "string"
+              },
+              "organization": {
+                "type": "string"
+              }
+            }
+          }
+        ]
       },
       "PlatformOrganization": {
         "type": "object",
@@ -3265,6 +6202,72 @@
           "after_hours"
         ]
       },
+      "Report": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Figures"
+          },
+          {
+            "type": "object",
+            "required": [
+              "clinics",
+              "location_id",
+              "week",
+              "current_week"
+            ],
+            "properties": {
+              "clinics": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ReportClinic"
+                }
+              },
+              "current_week": {
+                "type": "string",
+                "format": "date",
+                "description": "El lunes de la semana en curso: más allá no hay nada."
+              },
+              "location_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "week": {
+                "type": "string",
+                "format": "date",
+                "description": "El lunes de la semana que se enseña."
+              }
+            }
+          }
+        ]
+      },
+      "ReportClinic": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "Reset": {
+        "type": "object",
+        "required": [
+          "organization_id"
+        ],
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "Role": {
         "type": "string",
         "enum": [
@@ -3273,6 +6276,25 @@
           "reception",
           "marketing"
         ]
+      },
+      "Saved": {
+        "type": "object",
+        "description": "La cita guardada, y las del mismo médico que pisa. Pisar no impide guardarla: solo se avisa.",
+        "required": [
+          "appointment",
+          "conflicts"
+        ],
+        "properties": {
+          "appointment": {
+            "$ref": "#/components/schemas/Appointment"
+          },
+          "conflicts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Appointment"
+            }
+          }
+        }
       },
       "Scenario": {
         "type": "string",
@@ -3285,6 +6307,39 @@
           "failed",
           "phone_system"
         ]
+      },
+      "Sent": {
+        "type": "object",
+        "required": [
+          "id",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FaxStatus"
+          }
+        }
+      },
+      "Setup": {
+        "type": "object",
+        "required": [
+          "secret",
+          "uri"
+        ],
+        "properties": {
+          "secret": {
+            "type": "string",
+            "description": "La clave para escribirla a mano en la aplicación de autenticación."
+          },
+          "uri": {
+            "type": "string",
+            "description": "La misma clave como enlace, para abrirla desde el propio móvil."
+          }
+        }
       },
       "Simulated": {
         "type": "object",
@@ -3316,8 +6371,116 @@
           "scenario"
         ],
         "properties": {
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "El número de origen que marcó, si llamó a uno. La llamada entra en la clínica de ese número."
+          },
           "scenario": {
             "$ref": "#/components/schemas/Scenario"
+          }
+        }
+      },
+      "Site": {
+        "type": "object",
+        "description": "Una clínica y la clave que lleva el código de su web.",
+        "required": [
+          "location_id",
+          "location",
+          "site_key"
+        ],
+        "properties": {
+          "location": {
+            "type": "string"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "site_key": {
+            "type": "string"
+          }
+        }
+      },
+      "SmsRegistration": {
+        "type": "string",
+        "description": "En qué punto está el registro de la clínica ante las operadoras (10DLC).",
+        "enum": [
+          "none",
+          "pending",
+          "approved",
+          "rejected"
+        ]
+      },
+      "Source": {
+        "type": "string",
+        "enum": [
+          "google_ads",
+          "google_profile",
+          "website",
+          "location_extension",
+          "facebook"
+        ]
+      },
+      "SourceLine": {
+        "type": "object",
+        "required": [
+          "calls",
+          "lost",
+          "booked"
+        ],
+        "properties": {
+          "booked": {
+            "type": "integer",
+            "format": "int64",
+            "description": "De esas llamadas, las que acabaron en cita."
+          },
+          "calls": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lost": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Source",
+                "description": "Vacío: no entró por un número de origen."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "Status": {
+        "type": "string",
+        "enum": [
+          "booked",
+          "attended",
+          "missed",
+          "cancelled"
+        ]
+      },
+      "StatusChange": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "booked",
+              "attended",
+              "missed",
+              "cancelled"
+            ]
           }
         }
       },
@@ -3376,6 +6539,27 @@
           }
         ]
       },
+      "Tag": {
+        "type": "string",
+        "enum": [
+          "appointment_requested",
+          "appointment_booked"
+        ]
+      },
+      "Tags": {
+        "type": "object",
+        "required": [
+          "tags"
+        ],
+        "properties": {
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Tag"
+            }
+          }
+        }
+      },
       "Target": {
         "type": "string",
         "enum": [
@@ -3392,7 +6576,9 @@
           "outcome",
           "reasons",
           "location",
+          "texts",
           "mine",
+          "in_call_mine",
           "can_release",
           "opened_at",
           "due_at",
@@ -3452,6 +6638,17 @@
             "type": "string",
             "format": "date-time"
           },
+          "in_call_mine": {
+            "type": "boolean",
+            "description": "Quien habla con ella es quien pregunta."
+          },
+          "in_call_with": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Quién está hablando ahora mismo con esa persona. Vacío: nadie."
+          },
           "kind": {
             "$ref": "#/components/schemas/TaskKind"
           },
@@ -3502,6 +6699,10 @@
           "status": {
             "$ref": "#/components/schemas/TaskStatus"
           },
+          "texts": {
+            "type": "boolean",
+            "description": "La clínica usa los mensajes de texto."
+          },
           "topic": {
             "oneOf": [
               {
@@ -3541,7 +6742,8 @@
             "type": "object",
             "required": [
               "history",
-              "other_calls"
+              "other_calls",
+              "outbound_calls"
             ],
             "properties": {
               "history": {
@@ -3554,6 +6756,13 @@
                 "type": "array",
                 "items": {
                   "$ref": "#/components/schemas/OtherCall"
+                },
+                "description": "Las más recientes primero."
+              },
+              "outbound_calls": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OutboundCall"
                 },
                 "description": "Las más recientes primero."
               }
@@ -3596,7 +6805,8 @@
         "required": [
           "now",
           "tasks",
-          "unread"
+          "unread",
+          "unread_faxes"
         ],
         "properties": {
           "now": {
@@ -3614,6 +6824,11 @@
             "type": "integer",
             "format": "int64",
             "description": "Mensajes de pacientes que nadie ha leído."
+          },
+          "unread_faxes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Faxes recibidos que nadie ha abierto."
           }
         }
       },
@@ -3627,12 +6842,55 @@
           "answered"
         ]
       },
+      "Team": {
+        "type": "object",
+        "required": [
+          "organization_id",
+          "organization",
+          "locations",
+          "people"
+        ],
+        "properties": {
+          "locations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            }
+          },
+          "organization": {
+            "type": "string"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Person"
+            }
+          }
+        }
+      },
+      "Temporary": {
+        "type": "object",
+        "description": "La contraseña temporal. Solo se enseña esta vez: no se guarda en claro.",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string"
+          }
+        }
+      },
       "TextMessage": {
         "type": "object",
         "required": [
           "id",
           "body",
-          "at"
+          "at",
+          "status"
         ],
         "properties": {
           "at": {
@@ -3652,16 +6910,33 @@
               "null"
             ],
             "description": "Quién lo escribió en la clínica. Vacío: el paciente."
+          },
+          "status": {
+            "$ref": "#/components/schemas/TextStatus"
           }
         }
+      },
+      "TextStatus": {
+        "type": "string",
+        "enum": [
+          "received",
+          "sending",
+          "delivered",
+          "failed"
+        ]
       },
       "Thread": {
         "type": "object",
         "required": [
           "no_texts",
+          "can_send",
           "messages"
         ],
         "properties": {
+          "can_send": {
+            "type": "boolean",
+            "description": "La clínica tiene número y la aprobación de las operadoras para escribir."
+          },
           "messages": {
             "type": "array",
             "items": {
@@ -3683,6 +6958,126 @@
           "billing"
         ]
       },
+      "Totals": {
+        "type": "object",
+        "required": [
+          "calls",
+          "answered",
+          "lost",
+          "abandoned",
+          "first_time",
+          "outbound",
+          "texts",
+          "requested",
+          "booked"
+        ],
+        "properties": {
+          "abandoned": {
+            "type": "integer",
+            "format": "int64",
+            "description": "De las perdidas, quienes colgaron sin dejar mensaje."
+          },
+          "answered": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "booked": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "calls": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Llamadas recibidas."
+          },
+          "first_time": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Personas que llamaban por primera vez a esta clínica."
+          },
+          "lost": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Perdidas, al buzón, comunicando o fallidas."
+          },
+          "outbound": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "requested": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "texts": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "TrackingNumber": {
+        "type": "object",
+        "required": [
+          "number",
+          "location_id",
+          "location",
+          "source",
+          "campaign",
+          "calls",
+          "reported",
+          "unreported"
+        ],
+        "properties": {
+          "calls": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "campaign": {
+            "type": "string"
+          },
+          "last_call_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "location": {
+            "type": "string"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string"
+          },
+          "reported": {
+            "type": "integer",
+            "format": "int64",
+            "description": "De esas llamadas, las que ya sabe Google Ads."
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "unreported": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Las que Google Ads todavía no sabe, o no quiso."
+          }
+        }
+      },
+      "Unlock": {
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "maxLength": 128
+          }
+        }
+      },
       "Unreached": {
         "type": "string",
         "enum": [
@@ -3700,6 +7095,43 @@
           "pending",
           "pays_more"
         ]
+      },
+      "Visit": {
+        "type": "object",
+        "description": "Lo que cuenta la web de la clínica de quien la está viendo. Nada que identifique a la persona.",
+        "required": [
+          "site"
+        ],
+        "properties": {
+          "gclid": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "site": {
+            "type": "string",
+            "description": "La clave pública de la clínica."
+          },
+          "utm_campaign": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "utm_medium": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "utm_source": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "Voicemail": {
         "type": "object",
@@ -3756,6 +7188,29 @@
                 ],
                 "format": "int32",
                 "description": "Vacío mientras está en curso."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Alguien del equipo llamó desde la aplicación.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "outbound"
+                ]
+              },
+              "seconds": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "Lo que hablaron. Vacío si no contestaron."
               }
             }
           },
@@ -3959,9 +7414,155 @@
                 ]
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "Creó una cuenta, o cambió permisos o contraseña.",
+            "required": [
+              "change",
+              "about",
+              "kind"
+            ],
+            "properties": {
+              "about": {
+                "type": "string",
+                "description": "De quién es la cuenta."
+              },
+              "change": {
+                "$ref": "#/components/schemas/AccountChange"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "account"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Llegó un fax o alguien lo envió. Sin persona: llegó.",
+            "required": [
+              "incoming",
+              "status",
+              "kind"
+            ],
+            "properties": {
+              "incoming": {
+                "type": "boolean"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "fax"
+                ]
+              },
+              "pages": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32"
+              },
+              "status": {
+                "$ref": "#/components/schemas/FaxStatus"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Abrió el documento de un fax.",
+            "required": [
+              "incoming",
+              "kind"
+            ],
+            "properties": {
+              "incoming": {
+                "type": "boolean"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "fax_open"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Archivó un fax en la ficha de un paciente, o lo sacó de ella.",
+            "required": [
+              "removed",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "fax_filed"
+                ]
+              },
+              "removed": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Puso o quitó una etiqueta de cita en una llamada.",
+            "required": [
+              "tag",
+              "removed",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "call_tag"
+                ]
+              },
+              "removed": {
+                "type": "boolean"
+              },
+              "tag": {
+                "$ref": "#/components/schemas/Tag"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Agendó, movió o marcó una cita.",
+            "required": [
+              "change",
+              "kind"
+            ],
+            "properties": {
+              "change": {
+                "$ref": "#/components/schemas/Log"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "appointment"
+                ]
+              }
+            }
           }
         ],
         "description": "Sin el contenido de los mensajes ni de las notas: solo que los hubo."
+      },
+      "WithPassword": {
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "maxLength": 128
+          }
+        }
       }
     }
   }

@@ -13,7 +13,22 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
+/// La demo sin la agenda de ejemplo de Clínica Jacaranda: cada prueba enciende la agenda donde la necesita.
 pub async fn demo(pool: &PgPool) -> Router {
+    let app = sample_demo(pool).await;
+    sqlx::query("DELETE FROM appointments")
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM location_modules WHERE module = 'appointments'")
+        .execute(pool)
+        .await
+        .unwrap();
+    app
+}
+
+/// La demo tal como la ve quien la abre.
+pub async fn sample_demo(pool: &PgPool) -> Router {
     seed::ensure_seeded(pool).await.unwrap();
     routes::app(pool.clone(), true, None, None, Path::new("no-existe"))
 }

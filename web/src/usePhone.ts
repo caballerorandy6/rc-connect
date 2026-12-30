@@ -3,6 +3,8 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import type { Schemas } from "./client";
 
 export interface Call {
+  /** Distingue una llamada de la siguiente. */
+  id: number;
   incoming: boolean;
   /** Número o extensión del otro lado. */
   peer: string;
@@ -12,7 +14,11 @@ export interface Call {
   topic: string | null;
   /** Quien llama ya ha oído el aviso. */
   recorded: boolean;
+  /** Cómo la llama la centralita: con él se encuentra en la aplicación. Vacío en las que no vienen de fuera. */
+  voiceId: string | null;
   active: boolean;
+  /** Ha contestado el buzón: quien llama está dejando un mensaje, no hablando con nadie. */
+  mailbox: boolean;
   muted: boolean;
   held: boolean;
 }
@@ -53,6 +59,8 @@ class ImpatientSocket extends JsSIP.WebSocketInterface {
 
 const NOBODY: { extension: string }[] = [];
 
+let calls = 0;
+
 /** El teléfono del navegador. El audio va directo a la centralita, sin pasar por la aplicación. */
 export function usePhone(
   account: Schemas["PhoneAccount"] | null,
@@ -75,7 +83,7 @@ export function usePhone(
   const media = account && {
     mediaConstraints: { audio: true, video: false },
     pcConfig: {
-      iceServers: [{ urls: account.turn_url, username: "demo", credential: account.password }],
+      iceServers: [{ urls: account.turn_url, username: "demo", credential: account.turn_password }],
       // Siempre por el retransmisor: Docker cambia las direcciones y sin él hay llamadas mudas.
       iceTransportPolicy: "relay" as const,
     },
@@ -124,13 +132,19 @@ export function usePhone(
       session.current = next;
       const update = (change: Partial<Call>) => setCall((now) => now && { ...now, ...change });
       setNotice(null);
+      // Todo va por el retransmisor, así que el primer camino que aparece ya sirve. Esperar a los demás
+      // retrasa la llamada hasta 40 s en equipos con varias redes: cada una agota su intento.
+      next.on("icecandidate", ({ ready }) => ready());
       setCall({
+        id: ++calls,
         incoming: next.direction === "incoming",
         peer: next.remote_identity?.uri.user ?? "",
         dialed: request.getHeader("X-RC-Dialed")?.toString() || null,
         topic: request.getHeader("X-RC-Topic")?.toString() || null,
         recorded: Boolean(request.getHeader("X-RC-Recorded")),
+        voiceId: request.getHeader("X-RC-Call")?.toString() || null,
         active: false,
+        mailbox: false,
         muted: false,
         held: false,
       });
@@ -143,6 +157,14 @@ export function usePhone(
         }
         update({ active: true });
       });
+      // La centralita dice en su respuesta si quien contesta es el buzón, no una persona.
+      const told = (message?: { getHeader: (name: string) => unknown } | null) => {
+        if (/sip:buzon@/.test(String(message?.getHeader("P-Asserted-Identity") ?? ""))) update({ mailbox: true });
+      };
+      next.on("accepted", ({ response }) => told(response));
+      // Si la centralita ya había contestado (menú o aviso de grabación), lo dice después.
+      next.on("update", ({ request }) => told(request));
+      next.on("reinvite", ({ request }) => told(request));
       next.on("muted", () => update({ muted: true }));
       next.on("unmuted", () => update({ muted: false }));
       next.on("hold", ({ originator }) => originator === "local" && update({ held: true }));

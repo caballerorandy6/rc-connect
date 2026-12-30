@@ -109,3 +109,25 @@ test("una entrada es de toda la empresa: no habla de ningún paciente", async ()
   render(<Activity {...props} />);
   expect((await screen.findByRole("listitem")).textContent).toMatch(/Elena Duarte entró en la aplicación$/);
 });
+
+test("sin coincidencias ofrece quitar los filtros, en el mismo panel de los vacíos", async () => {
+  fakeServer({ "GET /api/activity": { body: body({ entries: [] }) } });
+  render(<Activity {...props} patient="Ana Ejemplo" />);
+  const empty = (await screen.findByText("Nada coincide con estos filtros.")).closest(".empty")!;
+  // Un vacío no es un éxito: nada de recuadro verde.
+  expect(empty.querySelector(".message")).toBeNull();
+  await userEvent.click(within(empty as HTMLElement).getByRole("button", { name: "Quitar filtros" }));
+  expect((screen.getByRole("searchbox", { name: "Paciente" }) as HTMLInputElement).value).toBe("");
+  expect(await screen.findByText("Todavía no hay actividad.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Quitar filtros" })).toBeNull();
+});
+
+test("una actividad larga se enseña por tandas y dice cuántas se ven", async () => {
+  const entries = Array.from({ length: 70 }, (_, index) => ({ ...change, id: `s-${index}`, at: new Date(Date.parse("2026-12-16T16:00:00Z") - index * 3_600_000).toISOString(), changed: [index % 2 ? ("record_on" as const) : ("record_off" as const)] }));
+  fakeServer({ "GET /api/activity": { body: body({ entries }) } });
+  render(<Activity {...props} />);
+  expect(await screen.findByText("50 de 70", { selector: "[role=status]" })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Ver más" }));
+  expect(screen.getByText("70 de 70", { selector: "[role=status]" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Ver más" })).toBeNull();
+});

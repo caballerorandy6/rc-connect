@@ -39,3 +39,33 @@ test("varios cambios de ajustes van en la misma frase, en los dos idiomas", () =
   expect(tell(what)).toBe("Marcos Vidal encendió la grabación y cambió el horario");
   expect(tell(what, "Marcos Vidal", "en")).toBe("Marcos Vidal turned recording on and changed the hours");
 });
+
+test("los faxes se cuentan con sus páginas y con quién los abre o archiva", () => {
+  expect(tell({ kind: "fax", incoming: true, pages: 2, status: "received" }, null)).toBe("Llegó un fax de 2 páginas");
+  expect(tell({ kind: "fax", incoming: true, pages: null, status: "received" }, null)).toBe("Llegó un fax");
+  expect(tell({ kind: "fax", incoming: false, pages: 1, status: "sent" })).toBe("Marcos Vidal envió un fax de 1 página");
+  expect(tell({ kind: "fax", incoming: false, pages: 3, status: "failed" })).toBe("Marcos Vidal envió un fax de 3 páginas, que no se entregó");
+  expect(tell({ kind: "fax_open", incoming: true })).toBe("Marcos Vidal abrió un fax recibido");
+  expect(tell({ kind: "fax_filed", removed: false })).toBe("Marcos Vidal archivó un fax en la ficha");
+  expect(tell({ kind: "call_tag", tag: "appointment_requested", removed: false })).toBe("Marcos Vidal puso la etiqueta «Pidió cita» en una llamada");
+  expect(tell({ kind: "call_tag", tag: "appointment_booked", removed: true }, "Marcos Vidal", "en")).toBe("Marcos Vidal removed the tag “Appointment booked” from a call");
+  expect(tell({ kind: "fax_filed", removed: true }, "Marcos Vidal", "en")).toBe("Marcos Vidal took a fax out of the record");
+  expect(tell({ kind: "settings", changed: ["fax_on", "fax_email"] })).toBe("Marcos Vidal encendió el fax y cambió el correo de aviso de los faxes");
+  expect(tell({ kind: "settings", changed: ["voicemail_email"] })).toBe("Marcos Vidal cambió el correo de aviso del buzón de voz");
+  expect(tell({ kind: "list", list: "faxes" })).toBe("Marcos Vidal consultó la lista de faxes");
+});
+
+test("cada paso de una cita dice quién lo dio y para cuándo, sin el motivo", () => {
+  const booked = { change: "booked", starts_at: "2026-12-17T15:30:00Z", minutes: 30 } as const;
+  expect(tell({ kind: "appointment", change: { ...booked, call_id: null } })).toBe("Marcos Vidal agendó una cita para el 17 dic, 09:30");
+  expect(tell({ kind: "appointment", change: { ...booked, call_id: "a" } })).toBe("Marcos Vidal agendó una cita para el 17 dic, 09:30 desde una llamada");
+  const changed = { change: "changed", from: "2026-12-16T21:30:00Z", to: "2026-12-17T15:30:00Z", minutes: 60, provider: false, reason: false } as const;
+  expect(tell({ kind: "appointment", change: changed })).toBe("Marcos Vidal movió una cita del 16 dic, 15:30 al 17 dic, 09:30");
+  expect(tell({ kind: "appointment", change: { ...changed, from: changed.to, provider: true } })).toBe("Marcos Vidal cambió los datos de la cita del 17 dic, 09:30");
+  const status = (to: "attended" | "missed" | "cancelled" | "booked") => tell({ kind: "appointment", change: { change: "status", from: "booked", to } });
+  expect(status("attended")).toBe("Marcos Vidal marcó una cita como «Vino»");
+  expect(status("missed")).toBe("Marcos Vidal marcó una cita como «No vino»");
+  expect(status("cancelled")).toBe("Marcos Vidal canceló una cita");
+  expect(status("booked")).toBe("Marcos Vidal volvió a dejar pendiente una cita");
+  expect(tell({ kind: "appointment", change: changed }, "Marcos Vidal", "en")).toBe("Marcos Vidal moved an appointment from Dec 16, 3:30 PM to Dec 17, 9:30 AM");
+});

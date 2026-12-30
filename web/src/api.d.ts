@@ -20,6 +20,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/appointment-clinics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["agenda_clinics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/appointments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["reschedule"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/appointments/{id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["set_status"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/caller": {
         parameters: {
             query?: never;
@@ -102,6 +150,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/calls/{id}/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Deja la llamada con esas etiquetas y ninguna más. La pone quien puede ver la llamada. */
+        put: operations["set_tags"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/calls/{id}/voicemail": {
         parameters: {
             query?: never;
@@ -144,7 +209,11 @@ export interface paths {
         };
         get: operations["clinics"];
         put?: never;
-        post?: never;
+        /**
+         * Da de alta una clínica en la empresa. Empieza sin horario, sin números y con todo apagado:
+         *     los números los pone quien administra el servidor cuando la operadora los entrega.
+         */
+        post: operations["add_clinic"];
         delete?: never;
         options?: never;
         head?: never;
@@ -161,6 +230,56 @@ export interface paths {
         get?: never;
         put: operations["set_clinic"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clinics/{id}/appointments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["agenda"];
+        put?: never;
+        post: operations["book"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clinics/{id}/appointments/missed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Los pacientes que no vinieron estos días y no tienen otra cita después: para volver a llamarlos. */
+        get: operations["missed"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clinics/{id}/faxes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Envía un PDF por fax desde una clínica. El documento va tal cual en el cuerpo. */
+        post: operations["send"];
         delete?: never;
         options?: never;
         head?: never;
@@ -191,6 +310,26 @@ export interface paths {
             cookie?: never;
         };
         get: operations["contact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/contacts/{id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lo que pasó con un paciente: llamadas, mensajes y lo que hizo el equipo, con lo último arriba.
+         *     Quién miró su ficha o escuchó sus audios no va aquí: eso se consulta en Actividad.
+         */
+        get: operations["contact_events"];
         put?: never;
         post?: never;
         delete?: never;
@@ -273,7 +412,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Simula una llamada en la primera sede de la demo y mueve el reloj hasta que termina. */
+        /**
+         * Simula una llamada en la primera sede de la demo, o en la del número de origen que se marque,
+         *     y mueve el reloj hasta que termina.
+         */
         post: operations["simulate"];
         delete?: never;
         options?: never;
@@ -291,6 +433,57 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["advance_clock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/demo/conversions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** En la demo no se avisa a nadie: aquí se ve lo que se habría enviado. */
+        get: operations["demo_conversions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/demo/emails": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Los avisos que habrían salido, con el último arriba. */
+        get: operations["demo_emails"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/demo/faxes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Llega un fax inventado a la primera clínica de la demo que tiene fax. */
+        post: operations["demo_receive"];
         delete?: never;
         options?: never;
         head?: never;
@@ -346,6 +539,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/demo/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** En la demo, el informe de lo que va de semana sale al momento, sin esperar al lunes. */
+        post: operations["demo_send"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/demo/reset": {
         parameters: {
             query?: never;
@@ -374,6 +584,56 @@ export interface paths {
         put?: never;
         /** El paciente inventado escribe a la clínica. */
         post: operations["demo_reply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/faxes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["faxes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/faxes/{id}/contact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Archiva el fax en la ficha de un paciente de esa clínica, o lo saca de ella. */
+        put: operations["file_under"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/faxes/{id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** El documento. Cada vez que alguien lo abre queda anotado. */
+        get: operations["file"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -444,6 +704,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/lock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Esconde los datos hasta que vuelva a poner su contraseña. La sesión sigue: el teléfono no se apaga. */
+        post: operations["lock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/login": {
         parameters: {
             query?: never;
@@ -508,6 +785,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/numbers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Los números por origen y cuántas llamadas ha traído cada uno. Sin nada de quien llamó. */
+        get: operations["numbers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/offer": {
         parameters: {
             query?: never;
@@ -540,6 +834,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cada persona cambia la suya. Cierra sus otras sesiones. */
+        post: operations["change_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/password/forgot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Quien olvidó su contraseña recibe una temporal por correo. Contesta siempre lo mismo, exista o
+         *     no la cuenta. La contraseña de siempre sigue valiendo: pedirlo en nombre de otro no le quita nada.
+         */
+        post: operations["forgot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["people"];
+        put?: never;
+        post: operations["add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/{id}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["set_access"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/{id}/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Otra contraseña temporal para quien olvidó la suya. Cierra sus sesiones. */
+        post: operations["reset_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/phone": {
         parameters: {
             query?: never;
@@ -549,6 +929,38 @@ export interface paths {
         };
         get: operations["phone"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/platform/clinics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["platform_clinics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/platform/clinics/{id}/numbers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["set_numbers"];
         post?: never;
         delete?: never;
         options?: never;
@@ -572,6 +984,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/public/visits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * La web de una clínica pregunta qué número enseñar. La llama cualquiera, desde cualquier
+         *     página: por eso no devuelve más que un número y no guarda nada del visitante.
+         */
+        post: operations["visit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recordings/{id}/audio": {
         parameters: {
             query?: never;
@@ -580,6 +1012,23 @@ export interface paths {
             cookie?: never;
         };
         get: operations["recording_audio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/weekly": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** El informe de una semana. Lo ven dirección, supervisión y marketing, cada cual de sus clínicas. */
+        get: operations["weekly"];
         put?: never;
         post?: never;
         delete?: never;
@@ -636,10 +1085,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/two-step/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Con un código correcto, la verificación queda activada. */
+        post: operations["confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/two-step/off": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Quitarla pide la contraseña: no basta con encontrarse la sesión abierta. */
+        post: operations["off"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/two-step/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Prepara una clave nueva. No vale para entrar hasta confirmar un código. */
+        post: operations["start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Los intentos cuentan igual que al entrar: demasiados seguidos y hay que esperar. */
+        post: operations["unlock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/voice-calls/{voice_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * La llamada con el identificador que le dio la centralita. Solo si es de una clínica de esta persona.
+         *     Vacío mientras la centralita no la ha anotado: el teléfono suena antes de que llegue aquí, y preguntar
+         *     pronto no es un error.
+         */
+        get: operations["live_call"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description Lo que una persona puede hacer en una clínica, o en toda la empresa si no hay clínica. */
+        Access: {
+            can_hear_recordings: boolean;
+            /** Format: uuid */
+            location_id?: string | null;
+            role: components["schemas"]["Role"];
+        };
+        /** @enum {string} */
+        AccountChange: "created" | "access" | "removed" | "password_reset" | "password" | "two_step_on" | "two_step_off";
         Action: {
             /** @enum {string} */
             action: "claim";
@@ -688,13 +1235,116 @@ export interface components {
             /** Format: int64 */
             seconds: number;
         };
+        Agenda: {
+            /** @description En orden de hora. Las canceladas también: la pantalla las muestra apagadas. */
+            appointments: components["schemas"]["Appointment"][];
+            /**
+             * Format: date-time
+             * @description Desde y hasta cuándo, en la hora de la clínica.
+             */
+            from: string;
+            /**
+             * Format: date-time
+             * @description La hora de ahora. En la demo es la de su reloj, no la del equipo.
+             */
+            now: string;
+            /** @description Con quién se ha citado últimamente en esta clínica, para no escribirlo cada vez. */
+            providers: string[];
+            /**
+             * Format: date-time
+             * @description La hora que se propone para una cita nueva: el siguiente cuarto de hora con la clínica abierta,
+             *     contando desde ahora o, si lo que se mira es más adelante, desde su primer día.
+             */
+            suggested_start: string;
+            timezone: string;
+            /** Format: date-time */
+            to: string;
+        };
+        /** @description Una clínica de esta persona con la agenda encendida. */
+        AgendaClinic: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        /** @description Las citas de la semana, solo en las clínicas con la agenda encendida. Solo totales. */
+        AgendaTotals: {
+            /**
+             * Format: int64
+             * @description De las citas que caían esta semana, cuántas vinieron.
+             */
+            attended: number;
+            /** Format: int64 */
+            cancelled: number;
+            /**
+             * Format: int64
+             * @description Agendadas esta semana unidas a una llamada: durante ella, después o desde la bandeja.
+             */
+            from_calls: number;
+            /** Format: int64 */
+            missed: number;
+            /**
+             * Format: int64
+             * @description Ya pasó la hora y nadie marcó si vino.
+             */
+            unmarked: number;
+            /**
+             * Format: int64
+             * @description Agendadas esta semana sin llamada: en el mostrador o por otro camino.
+             */
+            without_call: number;
+        };
+        /** @description Una cita, con el paciente y quién la agendó. */
+        Appointment: {
+            /** Format: date-time */
+            booked_at: string;
+            /** @description Quién la agendó. Vacío: la trajo la aplicación de la bandeja. */
+            booked_by?: string | null;
+            /**
+             * Format: uuid
+             * @description La llamada de la que salió. Vacío: se agendó sin llamada.
+             */
+            call_id?: string | null;
+            contact: string;
+            /** Format: uuid */
+            contact_id: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            location_id: string;
+            /** Format: int32 */
+            minutes: number;
+            phone: string;
+            /** @description Con quién. Vacío: no se dijo. */
+            provider: string;
+            reason: string;
+            /** Format: date-time */
+            starts_at: string;
+            status: components["schemas"]["Status"];
+        };
+        /** @description Lo que se puede cambiar de una cita pendiente. */
+        AppointmentChange: {
+            /** Format: int32 */
+            minutes: number;
+            provider?: string;
+            reason?: string;
+            /** Format: date-time */
+            starts_at: string;
+        };
+        Assigned: {
+            /** @description El número que debe enseñar la web a este visitante. */
+            number: string;
+        };
         /** @enum {string} */
         AttemptResult: "contacted" | "no_answer" | "busy" | "voicemail";
         Call: {
+            /** @description La clínica usa la agenda de citas. */
+            agenda: boolean;
             /** @description Quién contestó, en orden. Vacío si no contestó nadie o no se sabe quién. */
             answered_by: string[];
             /** @description Sin nombre: no se sabe quién llamó. */
             contact?: string | null;
+            /** Format: uuid */
+            contact_id?: string | null;
             /** @description El número que se marcó al principio. Vacío en las llamadas simuladas. */
             dialed?: string | null;
             /** Format: date-time */
@@ -704,12 +1354,16 @@ export interface components {
             /** Format: int32 */
             legs: number;
             location: string;
+            /** Format: uuid */
+            location_id: string;
             original_outcome: components["schemas"]["Outcome"];
             outcome: components["schemas"]["Outcome"];
             /** @description Hay grabación y esta persona puede escucharla. */
             recorded: boolean;
             /** Format: date-time */
             started_at: string;
+            /** @description Si pidió cita y si quedó agendada. */
+            tags: components["schemas"]["Tag"][];
         };
         CallAnswer: {
             /** Format: int32 */
@@ -762,7 +1416,7 @@ export interface components {
             spend_cents?: number | null;
         };
         /** @enum {string} */
-        Changed: "record_on" | "record_off" | "menu_on" | "menu_off" | "hours" | "closed_days";
+        Changed: "created" | "numbers" | "record_on" | "record_off" | "menu_on" | "menu_off" | "hours" | "closed_days" | "texting_on" | "texting_off" | "fax_on" | "fax_off" | "appointments_on" | "appointments_off" | "fax_email" | "fax_attach_on" | "fax_attach_off" | "voicemail_email" | "report_email" | "forwarding" | "on_call";
         /** @description Una opción de un filtro. */
         Choice: {
             /** Format: uuid */
@@ -770,6 +1424,12 @@ export interface components {
             name: string;
         };
         Clinic: components["schemas"]["PhoneSettings"] & {
+            /** @description Esta persona puede encender y apagar partes de la aplicación, y decidir los desvíos. */
+            can_set_modules: boolean;
+            /** @description El fax de la clínica, si tiene. */
+            fax_number?: string | null;
+            /** @description Las otras clínicas de la red en las que puede sonar una llamada desviada. */
+            forward_options: components["schemas"]["ForwardOption"][];
             /** Format: uuid */
             id: string;
             location: string;
@@ -781,6 +1441,10 @@ export interface components {
              * @description Cuándo vuelve a abrir, si está cerrada.
              */
             opens_at?: string | null;
+            /** @description Desde qué número escribe la clínica, si tiene. */
+            sms_number?: string | null;
+            /** @description Sin la aprobación de las operadoras, la clínica recibe mensajes pero no los envía. */
+            sms_registration: components["schemas"]["SmsRegistration"];
         };
         ClinicOffer: {
             /**
@@ -804,6 +1468,9 @@ export interface components {
             /** Format: date-time */
             now: string;
         };
+        Code: {
+            code: string;
+        };
         Colleague: {
             extension: string;
             /** @description Sus clínicas. Vacío si trabaja para toda la empresa. */
@@ -813,10 +1480,14 @@ export interface components {
             near: boolean;
         };
         Contact: {
+            /** @description La clínica usa la agenda de citas. */
+            agenda: boolean;
             campaign?: string | null;
             /** Format: uuid */
             id: string;
             location: string;
+            /** Format: uuid */
+            location_id: string;
             name: string;
             notes: string;
             phone: string;
@@ -825,6 +1496,15 @@ export interface components {
              * @description Solo aparece si la persona puede escucharla.
              */
             recording_id?: string | null;
+            /** @description La clínica usa los mensajes de texto. */
+            texts: boolean;
+        };
+        /** @description Una línea del historial de un paciente, con los audios de esa llamada que esta persona puede oír. */
+        ContactEvent: components["schemas"]["ActivityEntry"] & {
+            /** @description La conversación está grabada y esta persona tiene permiso para oírla. */
+            recording: boolean;
+            /** @description Dejó un mensaje de voz que se puede escuchar. */
+            voicemail: boolean;
         };
         Conversation: {
             contact: string;
@@ -844,10 +1524,25 @@ export interface components {
             outcome: components["schemas"]["Outcome"];
             reason: string;
         };
+        Created: {
+            /** Format: uuid */
+            id: string;
+        };
         /** @description El teléfono inventado desde el que llama el paciente de la demo. */
         DemoCaller: {
             account: components["schemas"]["PhoneAccount"];
             lines: components["schemas"]["Line"][];
+        };
+        /** @description Un aviso a Google Ads, sin quién llamó. */
+        DemoConversion: {
+            /** Format: date-time */
+            at: string;
+            campaign: string;
+            /** @description Llevaba el clic del anuncio. */
+            has_click: boolean;
+            location: string;
+            /** @description pending, sent o failed. */
+            status: string;
         };
         DemoPeople: {
             /** @description Contraseña pública de las personas inventadas; fuera del modo demo no sirve. */
@@ -859,6 +1554,15 @@ export interface components {
             is_platform_admin: boolean;
             memberships: components["schemas"]["Membership"][];
             name: string;
+        };
+        Email: {
+            /** Format: date-time */
+            at: string;
+            body: string;
+            /** Format: int64 */
+            id: number;
+            recipient: string;
+            subject: string;
         };
         /** @description Un movimiento: la suma de todos da los totales de las campañas. */
         Entry: {
@@ -897,6 +1601,9 @@ export interface components {
         } | {
             /** @enum {string} */
             kind: "closed";
+        } | {
+            /** @enum {string} */
+            kind: "forwarded";
         } | {
             /** @enum {string} */
             kind: "menu_chosen";
@@ -940,6 +1647,69 @@ export interface components {
             outcome: components["schemas"]["Outcome"];
             reason: string;
         };
+        Fax: {
+            /** Format: date-time */
+            at: string;
+            contact?: string | null;
+            /**
+             * Format: uuid
+             * @description En la ficha de qué paciente está archivado.
+             */
+            contact_id?: string | null;
+            /** Format: uuid */
+            id: string;
+            incoming: boolean;
+            /** @description Alguien ya abrió este fax recibido. */
+            is_read: boolean;
+            location: string;
+            /** Format: uuid */
+            location_id: string;
+            /** @description El número del otro lado. */
+            number: string;
+            /**
+             * Format: int32
+             * @description Vacío: no se pudieron contar.
+             */
+            pages?: number | null;
+            /** @description Quién lo envió. Vacío en los recibidos. */
+            person?: string | null;
+            status: components["schemas"]["FaxStatus"];
+        };
+        FaxClinic: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description El fax de la clínica. Vacío: todavía no tiene número. */
+            number?: string | null;
+        };
+        FaxList: {
+            /** @description Las clínicas de esta persona que usan el fax. */
+            clinics: components["schemas"]["FaxClinic"][];
+            /** @description Del más reciente al más antiguo. */
+            faxes: components["schemas"]["Fax"][];
+        };
+        /** @enum {string} */
+        FaxStatus: "received" | "sending" | "sent" | "failed";
+        Figures: components["schemas"]["Totals"] & {
+            appointments?: components["schemas"]["AgendaTotals"] | null;
+            people: components["schemas"]["PersonLine"][];
+            sources: components["schemas"]["SourceLine"][];
+        };
+        Filed: {
+            /**
+             * Format: uuid
+             * @description Vacío: lo saca de la ficha en la que estaba.
+             */
+            contact_id?: string | null;
+        };
+        Forgot: {
+            email: string;
+        };
+        ForwardOption: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
         Health: {
             status: string;
         };
@@ -971,7 +1741,26 @@ export interface components {
             number: string;
         };
         /** @enum {string} */
-        List: "contacts" | "calls";
+        List: "contacts" | "calls" | "faxes" | "appointments";
+        /** @description La llamada que suena o se está hablando, para agendar desde ella. */
+        LiveCall: {
+            /** @description La clínica usa la agenda de citas. */
+            agenda: boolean;
+            /** Format: uuid */
+            call_id: string;
+            /**
+             * Format: uuid
+             * @description Vacío: no se sabe quién llama.
+             */
+            contact_id?: string | null;
+            /** Format: uuid */
+            location_id: string;
+            /**
+             * Format: date-time
+             * @description Su próxima cita pendiente. Vacío: no tiene ninguna, o no se sabe quién llama.
+             */
+            next_appointment_at?: string | null;
+        };
         LocationResult: {
             /** Format: int64 */
             calls: number;
@@ -987,23 +1776,74 @@ export interface components {
             /** Format: int64 */
             unconfirmed_calls: number;
         };
+        /** @description Qué se hizo con una cita. Sin el motivo: es del paciente y ya está en la cita. */
+        Log: {
+            /**
+             * Format: uuid
+             * @description La llamada de la que salió. Vacío: sin llamada.
+             */
+            call_id?: string | null;
+            /** @enum {string} */
+            change: "booked";
+            /** Format: int32 */
+            minutes: number;
+            /** Format: date-time */
+            starts_at: string;
+        } | {
+            /** @enum {string} */
+            change: "changed";
+            /** Format: date-time */
+            from: string;
+            /** Format: int32 */
+            minutes: number;
+            /** @description Cambió con quién. */
+            provider: boolean;
+            /** @description Cambió el motivo. */
+            reason: boolean;
+            /** Format: date-time */
+            to: string;
+        } | {
+            /** @enum {string} */
+            change: "status";
+            from: components["schemas"]["Status"];
+            to: components["schemas"]["Status"];
+        };
         Login: {
+            /** @description El código del móvil, si la cuenta tiene verificación en dos pasos. */
+            code?: string | null;
             email: string;
             password: string;
         };
         Me: {
             email: string;
             is_platform_admin: boolean;
+            /**
+             * Format: int32
+             * @description Segundos sin tocar la pantalla tras los que se bloquea sola.
+             */
+            lock_after_seconds: number;
+            /** @description La pantalla está bloqueada: solo queda el teléfono hasta que ponga su contraseña. */
+            locked: boolean;
             memberships: components["schemas"]["Membership"][];
+            /** @description Lo que usa alguna de las clínicas que atiende. La pantalla esconde el resto. */
+            modules: components["schemas"]["Module"][];
+            /** @description Tiene que poner su propia contraseña antes de seguir. */
+            must_change_password: boolean;
             name: string;
+            /** @description Entra con contraseña y con un código del móvil. */
+            two_step: boolean;
         };
         Membership: {
             can_hear_recordings: boolean;
             /** @description Sin sede: vale para toda la empresa. */
             location?: string | null;
             organization: string;
+            /** Format: uuid */
+            organization_id: string;
             role: components["schemas"]["Role"];
         };
+        /** @enum {string} */
+        Module: "fax" | "texting" | "appointments";
         /** @description Adónde avisa la web de sus errores. */
         Monitoring: {
             /** @description Sin dirección no se envía nada. No es un secreto: solo permite enviar avisos. */
@@ -1019,8 +1859,60 @@ export interface components {
         MyPhone: {
             phone?: components["schemas"]["Phone"] | null;
         };
+        NewAccess: {
+            /** @description Vacío: deja de tener acceso a esta empresa. */
+            access: components["schemas"]["Access"][];
+            /** Format: uuid */
+            organization_id: string;
+        };
+        NewAppointment: {
+            /**
+             * Format: uuid
+             * @description La llamada de la que sale, si sale de una. Tiene que ser de la misma clínica.
+             */
+            call_id?: string | null;
+            /** Format: uuid */
+            contact_id: string;
+            /** @description Ya se avisó de que ese paciente tiene otra cita pendiente a esa misma hora, y se guarda igual. */
+            duplicate_ok?: boolean;
+            /** Format: int32 */
+            minutes: number;
+            provider?: string;
+            reason?: string;
+            /** Format: date-time */
+            starts_at: string;
+        };
+        NewClinic: {
+            name: string;
+            /** Format: uuid */
+            organization_id: string;
+        };
         NewMessage: {
             body: string;
+        };
+        NewPassword: {
+            current: string;
+            new: string;
+        };
+        NewPerson: {
+            access: components["schemas"]["Access"][];
+            email: string;
+            name: string;
+            /** Format: uuid */
+            organization_id: string;
+        };
+        NumberList: {
+            numbers: components["schemas"]["TrackingNumber"][];
+            sites: components["schemas"]["Site"][];
+        };
+        Numbers: {
+            fax_number?: string | null;
+            /** @description Desde el que escribe la clínica. Puede ser uno de los de voz. */
+            sms_number?: string | null;
+            /** @description Los que dicen de dónde viene quien llama: anuncios, ficha de Google y web. */
+            tracking: components["schemas"]["Origin"][];
+            /** @description Los números a los que llaman los pacientes. */
+            voice: string[];
         };
         Offer: {
             clinics: components["schemas"]["ClinicOffer"][];
@@ -1049,6 +1941,12 @@ export interface components {
             name: string;
             timezone: string;
         };
+        Origin: {
+            /** @description El nombre con el que sale en Resultados. */
+            campaign: string;
+            number: string;
+            source: components["schemas"]["Source"];
+        };
         /** @description Otra llamada de la misma persona a la misma sede. */
         OtherCall: {
             /** Format: uuid */
@@ -1057,12 +1955,57 @@ export interface components {
             /** Format: date-time */
             started_at: string;
         };
+        /** @description Una llamada que alguien del equipo le hizo desde la aplicación, ya terminada. */
+        OutboundCall: {
+            /** Format: date-time */
+            at: string;
+            /** @description Sin persona: quien marcó ya no está en la empresa. */
+            person?: string | null;
+            /**
+             * Format: int32
+             * @description Lo que hablaron. Vacío si no contestaron.
+             */
+            seconds?: number | null;
+        };
         /** @enum {string} */
         Outcome: "in_progress" | "answered" | "unconfirmed" | "voicemail" | "missed" | "busy" | "failed";
         Overview: {
             /** Format: date-time */
             now: string;
             organizations: components["schemas"]["Organization"][];
+        };
+        Person: {
+            access: components["schemas"]["Access"][];
+            email: string;
+            /** @description Su puesto de teléfono, si atiende llamadas. */
+            extension?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description Dirige la empresa: sus permisos no se tocan desde aquí. */
+            is_owner: boolean;
+            /** @description Es quien consulta: no cambia sus propios permisos. */
+            is_you: boolean;
+            name: string;
+            /** @description Todavía no ha cambiado la contraseña temporal. */
+            pending: boolean;
+        };
+        PersonLine: {
+            /**
+             * Format: int64
+             * @description Llamadas que contestó.
+             */
+            answered: number;
+            name: string;
+            /**
+             * Format: int64
+             * @description Llamadas que hizo.
+             */
+            outbound: number;
+            /**
+             * Format: int64
+             * @description Lo que duraron esas llamadas.
+             */
+            seconds: number;
         };
         Phone: {
             account: components["schemas"]["PhoneAccount"];
@@ -1074,7 +2017,9 @@ export interface components {
         /** @description Lo que necesita el navegador para conectarse a la centralita. */
         PhoneAccount: {
             extension: string;
+            /** @description La clave de este puesto, y de ningún otro. */
             password: string;
+            turn_password: string;
             turn_url: string;
             ws_url: string;
         };
@@ -1082,10 +2027,38 @@ export interface components {
             closed_days: string[];
             /** @description Los días que abre. Vacío: sin horario, siempre suena. */
             days: components["schemas"]["OpenDay"][];
+            /** @description El aviso de un fax lleva el documento adjunto. Si no, solo dice que ha llegado. */
+            fax_attach?: boolean;
+            /** @description A quién se avisa por correo cuando llega un fax. Vacío: a nadie. */
+            fax_email?: string | null;
+            /**
+             * Format: uuid
+             * @description Con la clínica cerrada, suena en esta otra antes de ir al buzón. Vacío: buzón.
+             */
+            forward_closed_to?: string | null;
+            /**
+             * Format: uuid
+             * @description Si en la clínica nadie contesta, suena en esta otra antes de ir al buzón. Vacío: buzón.
+             */
+            forward_unanswered_to?: string | null;
             /** @description Ofrece «citas» y «facturación» antes de sonar. */
             menu: boolean;
+            /** @description Las partes de la aplicación que usa esta clínica. Solo dirección las cambia. */
+            modules: components["schemas"]["Module"][];
+            /** @description El teléfono de guardia: con la clínica cerrada, suena ahí antes que nada. Vacío: no hay. */
+            oncall_number?: string | null;
             /** @description Graba las conversaciones. Quien llama oye antes un aviso. */
             record: boolean;
+            /** @description A quién se envía cada lunes el informe de la semana. Vacío: a nadie. */
+            report_email?: string | null;
+            /** @description A quién se avisa por correo cuando dejan un mensaje de voz. Vacío: a nadie. */
+            voicemail_email?: string | null;
+        };
+        PlatformClinic: components["schemas"]["Numbers"] & {
+            /** Format: uuid */
+            id: string;
+            location: string;
+            organization: string;
         };
         PlatformOrganization: {
             /** Format: uuid */
@@ -1104,10 +2077,50 @@ export interface components {
          * @enum {string}
          */
         Reason: "overdue" | "left_message" | "called_again" | "after_hours";
+        Report: components["schemas"]["Figures"] & {
+            clinics: components["schemas"]["ReportClinic"][];
+            /**
+             * Format: date
+             * @description El lunes de la semana en curso: más allá no hay nada.
+             */
+            current_week: string;
+            /** Format: uuid */
+            location_id: string;
+            /**
+             * Format: date
+             * @description El lunes de la semana que se enseña.
+             */
+            week: string;
+        };
+        ReportClinic: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        Reset: {
+            /** Format: uuid */
+            organization_id: string;
+        };
         /** @enum {string} */
         Role: "owner" | "supervisor" | "reception" | "marketing";
+        /** @description La cita guardada, y las del mismo médico que pisa. Pisar no impide guardarla: solo se avisa. */
+        Saved: {
+            appointment: components["schemas"]["Appointment"];
+            conflicts: components["schemas"]["Appointment"][];
+        };
         /** @enum {string} */
         Scenario: "answered" | "busy" | "no_answer" | "forwarded" | "voicemail" | "failed" | "phone_system";
+        Sent: {
+            /** Format: uuid */
+            id: string;
+            status: components["schemas"]["FaxStatus"];
+        };
+        Setup: {
+            /** @description La clave para escribirla a mano en la aplicación de autenticación. */
+            secret: string;
+            /** @description La misma clave como enlace, para abrirla desde el propio móvil. */
+            uri: string;
+        };
         Simulated: {
             contact: string;
             /** Format: uuid */
@@ -1116,7 +2129,41 @@ export interface components {
             outcome: components["schemas"]["Outcome"];
         };
         Simulation: {
+            /** @description El número de origen que marcó, si llamó a uno. La llamada entra en la clínica de ese número. */
+            number?: string | null;
             scenario: components["schemas"]["Scenario"];
+        };
+        /** @description Una clínica y la clave que lleva el código de su web. */
+        Site: {
+            location: string;
+            /** Format: uuid */
+            location_id: string;
+            site_key: string;
+        };
+        /**
+         * @description En qué punto está el registro de la clínica ante las operadoras (10DLC).
+         * @enum {string}
+         */
+        SmsRegistration: "none" | "pending" | "approved" | "rejected";
+        /** @enum {string} */
+        Source: "google_ads" | "google_profile" | "website" | "location_extension" | "facebook";
+        SourceLine: {
+            /**
+             * Format: int64
+             * @description De esas llamadas, las que acabaron en cita.
+             */
+            booked: number;
+            /** Format: int64 */
+            calls: number;
+            /** Format: int64 */
+            lost: number;
+            source?: components["schemas"]["Source"] | null;
+        };
+        /** @enum {string} */
+        Status: "booked" | "attended" | "missed" | "cancelled";
+        StatusChange: {
+            /** @enum {string} */
+            status: "booked" | "attended" | "missed" | "cancelled";
         };
         SystemChange: {
             /** @enum {string} */
@@ -1129,6 +2176,11 @@ export interface components {
             /** @enum {string} */
             action: "reopened";
             outcome: components["schemas"]["Outcome"];
+        };
+        /** @enum {string} */
+        Tag: "appointment_requested" | "appointment_booked";
+        Tags: {
+            tags: components["schemas"]["Tag"][];
         };
         /** @enum {string} */
         Target: "agent" | "phone_system";
@@ -1155,6 +2207,10 @@ export interface components {
             contact_id?: string | null;
             /** Format: date-time */
             due_at: string;
+            /** @description Quien habla con ella es quien pregunta. */
+            in_call_mine: boolean;
+            /** @description Quién está hablando ahora mismo con esa persona. Vacío: nadie. */
+            in_call_with?: string | null;
             kind: components["schemas"]["TaskKind"];
             /** Format: date-time */
             last_call_at: string;
@@ -1173,6 +2229,8 @@ export interface components {
              */
             seconds_to_first_attempt?: number | null;
             status: components["schemas"]["TaskStatus"];
+            /** @description La clínica usa los mensajes de texto. */
+            texts: boolean;
             topic?: components["schemas"]["Topic"] | null;
             /** @description El más reciente primero. */
             voicemails: components["schemas"]["Voicemail"][];
@@ -1182,6 +2240,8 @@ export interface components {
             history: components["schemas"]["TaskEvent"][];
             /** @description Las más recientes primero. */
             other_calls: components["schemas"]["OtherCall"][];
+            /** @description Las más recientes primero. */
+            outbound_calls: components["schemas"]["OutboundCall"][];
         };
         TaskEvent: {
             /** Format: date-time */
@@ -1204,9 +2264,25 @@ export interface components {
              * @description Mensajes de pacientes que nadie ha leído.
              */
             unread: number;
+            /**
+             * Format: int64
+             * @description Faxes recibidos que nadie ha abierto.
+             */
+            unread_faxes: number;
         };
         /** @enum {string} */
         TaskStatus: "open" | "booked" | "dismissed" | "joined" | "answered";
+        Team: {
+            locations: components["schemas"]["Choice"][];
+            organization: string;
+            /** Format: uuid */
+            organization_id: string;
+            people: components["schemas"]["Person"][];
+        };
+        /** @description La contraseña temporal. Solo se enseña esta vez: no se guarda en claro. */
+        Temporary: {
+            password: string;
+        };
         TextMessage: {
             /** Format: date-time */
             at: string;
@@ -1215,8 +2291,13 @@ export interface components {
             id: number;
             /** @description Quién lo escribió en la clínica. Vacío: el paciente. */
             person?: string | null;
+            status: components["schemas"]["TextStatus"];
         };
+        /** @enum {string} */
+        TextStatus: "received" | "sending" | "delivered" | "failed";
         Thread: {
+            /** @description La clínica tiene número y la aprobación de las operadoras para escribir. */
+            can_send: boolean;
             /** @description Del más antiguo al más reciente. */
             messages: components["schemas"]["TextMessage"][];
             /** @description Pidió no recibir mensajes. */
@@ -1227,6 +2308,63 @@ export interface components {
          * @enum {string}
          */
         Topic: "appointments" | "billing";
+        Totals: {
+            /**
+             * Format: int64
+             * @description De las perdidas, quienes colgaron sin dejar mensaje.
+             */
+            abandoned: number;
+            /** Format: int64 */
+            answered: number;
+            /** Format: int64 */
+            booked: number;
+            /**
+             * Format: int64
+             * @description Llamadas recibidas.
+             */
+            calls: number;
+            /**
+             * Format: int64
+             * @description Personas que llamaban por primera vez a esta clínica.
+             */
+            first_time: number;
+            /**
+             * Format: int64
+             * @description Perdidas, al buzón, comunicando o fallidas.
+             */
+            lost: number;
+            /** Format: int64 */
+            outbound: number;
+            /** Format: int64 */
+            requested: number;
+            /** Format: int64 */
+            texts: number;
+        };
+        TrackingNumber: {
+            /** Format: int64 */
+            calls: number;
+            campaign: string;
+            /** Format: date-time */
+            last_call_at?: string | null;
+            location: string;
+            /** Format: uuid */
+            location_id: string;
+            number: string;
+            /**
+             * Format: int64
+             * @description De esas llamadas, las que ya sabe Google Ads.
+             */
+            reported: number;
+            source: components["schemas"]["Source"];
+            /**
+             * Format: int64
+             * @description Las que Google Ads todavía no sabe, o no quiso.
+             */
+            unreported: number;
+        };
+        Unlock: {
+            password: string;
+        };
         /** @enum {string} */
         Unreached: "busy" | "no_answer" | "failed";
         /**
@@ -1234,6 +2372,15 @@ export interface components {
          * @enum {string}
          */
         Verdict: "saves" | "below_minimum" | "pending" | "pays_more";
+        /** @description Lo que cuenta la web de la clínica de quien la está viendo. Nada que identifique a la persona. */
+        Visit: {
+            gclid?: string | null;
+            /** @description La clave pública de la clínica. */
+            site: string;
+            utm_campaign?: string | null;
+            utm_medium?: string | null;
+            utm_source?: string | null;
+        };
         /** @description Un mensaje de voz que se puede escuchar. */
         Voicemail: {
             /** Format: date-time */
@@ -1252,6 +2399,14 @@ export interface components {
             /**
              * Format: int32
              * @description Vacío mientras está en curso.
+             */
+            seconds?: number | null;
+        } | {
+            /** @enum {string} */
+            kind: "outbound";
+            /**
+             * Format: int32
+             * @description Lo que hablaron. Vacío si no contestaron.
              */
             seconds?: number | null;
         } | {
@@ -1298,6 +2453,39 @@ export interface components {
             added: number;
             /** @enum {string} */
             kind: "import";
+        } | {
+            /** @description De quién es la cuenta. */
+            about: string;
+            change: components["schemas"]["AccountChange"];
+            /** @enum {string} */
+            kind: "account";
+        } | {
+            incoming: boolean;
+            /** @enum {string} */
+            kind: "fax";
+            /** Format: int32 */
+            pages?: number | null;
+            status: components["schemas"]["FaxStatus"];
+        } | {
+            incoming: boolean;
+            /** @enum {string} */
+            kind: "fax_open";
+        } | {
+            /** @enum {string} */
+            kind: "fax_filed";
+            removed: boolean;
+        } | {
+            /** @enum {string} */
+            kind: "call_tag";
+            removed: boolean;
+            tag: components["schemas"]["Tag"];
+        } | {
+            change: components["schemas"]["Log"];
+            /** @enum {string} */
+            kind: "appointment";
+        };
+        WithPassword: {
+            password: string;
         };
     };
     responses: never;
@@ -1311,11 +2499,13 @@ export interface operations {
     activity: {
         parameters: {
             query?: {
-                kind?: "call" | "task" | "correction" | "message" | "listen" | "settings" | "view" | "sign_in" | "rejected" | "list" | "cost" | "import";
+                kind?: "call" | "outbound" | "task" | "correction" | "message" | "listen" | "settings" | "view" | "sign_in" | "rejected" | "list" | "cost" | "import" | "account" | "fax" | "fax_open" | "fax_filed" | "call_tag" | "appointment";
                 location?: string;
                 person?: string;
                 /** @description Parte del nombre del paciente. */
                 contact?: string;
+                /** @description Con quién consultó cada lista. Sin pedirlo no salen: son muchas y tapan lo demás. */
+                lists?: boolean;
             };
             header?: never;
             path?: never;
@@ -1340,6 +2530,139 @@ export interface operations {
                 };
             };
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    agenda_clinics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgendaClinic"][];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    reschedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppointmentChange"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Saved"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusChange"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Appointment"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1568,6 +2891,53 @@ export interface operations {
             };
         };
     };
+    set_tags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Tags"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     voicemail: {
         parameters: {
             query?: never;
@@ -1675,6 +3045,53 @@ export interface operations {
             };
         };
     };
+    add_clinic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewClinic"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Created"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     set_clinic: {
         parameters: {
             query?: never;
@@ -1719,6 +3136,201 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    agenda: {
+        parameters: {
+            query: {
+                view: "day" | "week";
+                /** @description Un día cualquiera de lo que se quiere ver, en la hora de la clínica. */
+                day: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Agenda"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    book: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAppointment"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Saved"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    missed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Appointment"][];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    send: {
+        parameters: {
+            query: {
+                /** @description El número de fax al que va. */
+                to: string;
+                /** @description En la ficha de qué paciente se archiva. */
+                contact?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/pdf": number[];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Sent"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             422: {
                 headers: {
@@ -1782,6 +3394,51 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Contact"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    contact_events: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactEvent"][];
                 };
             };
             401: {
@@ -1977,6 +3634,14 @@ export interface operations {
                     "application/json": components["schemas"]["Simulated"];
                 };
             };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -2017,6 +3682,85 @@ export interface operations {
                 };
             };
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    demo_conversions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DemoConversion"][];
+                };
+            };
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    demo_emails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Email"][];
+                };
+            };
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    demo_receive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2093,6 +3837,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DemoPeople"];
+                };
+            };
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    demo_send: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             500: {
@@ -2185,6 +3962,125 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    faxes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FaxList"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    file_under: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Filed"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": number[];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2338,6 +4234,31 @@ export interface operations {
             };
         };
     };
+    lock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     login: {
         parameters: {
             query?: never;
@@ -2358,6 +4279,15 @@ export interface operations {
                 content?: never;
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description La contraseña es correcta; falta el código del móvil */
+            428: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2434,6 +4364,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Monitoring"];
+                };
+            };
+        };
+    };
+    numbers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NumberList"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
@@ -2528,6 +4493,266 @@ export interface operations {
             };
         };
     };
+    change_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPassword"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    forgot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Forgot"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    people: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Team"][];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPerson"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Temporary"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAccess"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    reset_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Reset"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Temporary"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     phone: {
         parameters: {
             query?: never;
@@ -2546,6 +4771,96 @@ export interface operations {
                 };
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    platform_clinics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformClinic"][];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_numbers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Numbers"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2581,6 +4896,45 @@ export interface operations {
                 };
             };
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    visit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "text/plain": components["schemas"]["Visit"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Assigned"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2626,6 +4980,62 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    weekly: {
+        parameters: {
+            query?: {
+                /** @description Sin clínica: la primera de las suyas. */
+                location_id?: string;
+                /** @description El lunes de la semana. Sin fecha: la semana en curso. */
+                week?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Report"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2771,6 +5181,201 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Code"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    off: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WithPassword"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WithPassword"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Setup"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    unlock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Unlock"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    live_call: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                voice_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveCall"] | null;
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

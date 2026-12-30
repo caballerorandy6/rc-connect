@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { callSteps } from "./callSteps";
 import { api, type Schemas } from "./client";
-import { dateLocale, type Locale, messages } from "./i18n";
+import { type Locale, messages } from "./i18n";
+import { clockWithSeconds } from "./time";
 
 const LIVE_MS = 3000;
 
@@ -10,7 +11,7 @@ export function CallPath({ id, locale }: { id: string; locale: Locale }) {
   const [detail, setDetail] = useState<Schemas["CallDetail"] | null>(null);
   const [failed, setFailed] = useState(false);
   const t = messages[locale];
-  const time = new Intl.DateTimeFormat(dateLocale[locale], { timeStyle: "medium", timeZone: "America/Chicago" });
+  const time = { format: (at: Date) => clockWithSeconds(at, locale) };
 
   useEffect(() => {
     let current = true;

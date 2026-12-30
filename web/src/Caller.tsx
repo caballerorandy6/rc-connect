@@ -13,7 +13,7 @@ export function Caller({ locale }: { locale: Locale }) {
   const [clinic, setClinic] = useState("");
   const audio = useRef<HTMLAudioElement>(null);
   const numbers = useMemo(() => caller?.lines.map(({ number }) => ({ extension: number })), [caller]);
-  const { online, call, presence, notice, dial, hangUp, toggleMute, press } = usePhone(
+  const { online, call, presence, notice, dial, answer, hangUp, toggleMute, press } = usePhone(
     caller?.account ?? null,
     audio,
     nothing,
@@ -21,6 +21,9 @@ export function Caller({ locale }: { locale: Locale }) {
   );
   const empty = caller?.lines.filter(({ number }) => presence[number] === "offline") ?? [];
   const t = messages[locale];
+  // Cuando la clínica marca un número de fuera, en la demo suena aquí.
+  const ringing = Boolean(call?.incoming && !call.active);
+  const from = caller?.lines.find(({ number }) => number === call?.peer)?.location ?? call?.peer ?? "";
 
   useEffect(() => {
     api.GET("/api/demo/caller").then(
@@ -44,8 +47,12 @@ export function Caller({ locale }: { locale: Locale }) {
               ? t.callerReady
               : t.phoneOffline
             : call.active
-              ? t.callerTalking
-              : t.calling(clinic)}
+              ? call.mailbox
+                ? t.callerMailbox
+                : t.callerTalking
+              : ringing
+                ? t.incoming(from)
+                : t.calling(clinic)}
       </p>
       <p role="alert" className="message error">
         {notice && t.phoneNotices[notice]}
@@ -83,8 +90,13 @@ export function Caller({ locale }: { locale: Locale }) {
               </button>
             )}
             <button type="button" className="action danger" onClick={hangUp}>
-              {t.hangUp}
+              {ringing ? t.reject : t.hangUp}
             </button>
+            {ringing && (
+              <button type="button" className="action" onClick={answer}>
+                {t.answer}
+              </button>
+            )}
           </>
         )}
       </div>

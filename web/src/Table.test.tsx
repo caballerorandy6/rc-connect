@@ -38,3 +38,29 @@ test("lo que se abre de una fila va justo debajo y ocupa todo el ancho", () => {
   expect(rows).toEqual(["SedeLlamadasNotas", "Centro12", "Detalle", "Norte3"]);
   expect((screen.getByText("Detalle") as HTMLTableCellElement).colSpan).toBe(3);
 });
+
+test("con filas agrupadas por día, el día se dice una vez y queda oculto en la tabla; el vacío puede traer ayuda y una salida", () => {
+  const { rerender } = render(
+    <Table
+      title="Movimientos"
+      empty="Nada"
+      head={["Fecha", "Importe"]}
+      dayColumn="Fecha"
+      groups={{ a: "lunes, 14 de diciembre de 2026", b: "lunes, 14 de diciembre de 2026", c: "martes, 15 de diciembre de 2026" }}
+      rows={[
+        ["a", "14 dic", "$1"],
+        ["b", "14 dic", "$2"],
+        ["c", "15 dic", "$3"],
+      ]}
+    />,
+  );
+  const groups = [...document.querySelectorAll("tr.group")];
+  expect(groups.map((row) => row.textContent)).toEqual(["lunes, 14 de diciembre de 2026", "martes, 15 de diciembre de 2026"]);
+  // En la tabla cada fila ya trae su fecha: los títulos de día solo se enseñan en el móvil.
+  expect(groups.every((row) => row.hasAttribute("hidden"))).toBe(true);
+  expect(screen.getAllByRole("row")).toHaveLength(4);
+  expect(document.querySelectorAll("td.day-cell")).toHaveLength(3);
+  rerender(<Table title="Movimientos" empty="Ningún movimiento coincide." emptyHelp="Prueba con otro mes." emptyAction={<button type="button">Quitar filtros</button>} head={["Fecha"]} rows={[]} />);
+  expect(screen.getByText("Prueba con otro mes.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Quitar filtros" })).toBeTruthy();
+});

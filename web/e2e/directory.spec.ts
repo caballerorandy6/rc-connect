@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { checkPage, enterAs } from "./helpers";
+import { checkPage, enterAs, openDial } from "./helpers";
 
 const CLINICS = [
   "Magnolia", "Cedro", "Laurel", "Girasol", "Acacia", "Sauce", "Azahar", "Encino",
@@ -25,8 +25,10 @@ test("con toda la red, «Otra clínica» cabe en la pantalla y no mueve nada", a
   const phone = page.getByRole("region", { name: "Teléfono", exact: true });
   await expect(phone.getByText(/Teléfono listo/)).toBeVisible();
   const title = page.getByRole("heading", { level: 1 });
-  const before = await title.boundingBox();
 
+  // En el móvil, marcar está recogido: desplegarlo sí mueve lo de debajo, abrir «Otra clínica» no.
+  await openDial(page);
+  const before = await title.boundingBox();
   const toggle = phone.getByRole("button", { name: "Otra clínica" });
   await toggle.click();
   const picker = phone.getByRole("dialog", { name: "Compañeros de otras clínicas" });

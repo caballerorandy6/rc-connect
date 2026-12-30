@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Clínica Jacaranda · página de ejemplo</title>
+    <link rel="stylesheet" href="/demo-web-clinica.css" />
+  </head>
+  <body>
+    <header>
+      <p>Página de ejemplo · datos inventados</p>
+      <h1>Clínica Jacaranda</h1>
+    </header>
+    <main>
+      <section aria-labelledby="llamar">
+        <h2 id="llamar">Pide tu cita por teléfono</h2>
+        <p><a class="tel" data-rc-numero href="tel:+17135550142">(713) 555-0142</a></p>
+        <p class="note">Este es el único trozo que cambia: la web enseña a cada visitante el número de su origen. Sin el código, se queda el número de siempre, (713) 555-0142.</p>
+        <button type="button" id="simular">Llamar a este número (simulado)</button>
+        <p role="status" id="estado"></p>
+      </section>
+      <section aria-labelledby="origen">
+        <h2 id="origen">Cómo ha llegado esta visita</h2>
+        <p class="note">Elige una para ver la página como la vería esa persona.</p>
+        <ul>
+          <li><a class="way" href="?gclid=clic-de-ejemplo&amp;utm_source=google&amp;utm_medium=cpc&amp;utm_campaign=implantes">Desde un anuncio de Google</a></li>
+          <li><a class="way" href="?utm_source=gmb">Desde la ficha de Google</a></li>
+          <li><a class="way" href="?utm_source=directo">Escribiendo la dirección</a></li>
+        </ul>
+      </section>
+    </main>
+    <script src="/numero.js" data-site="clinica-1"></script>
+    <script src="/demo-web-clinica.js"></script>
+  </body>
+</html>

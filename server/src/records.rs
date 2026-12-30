@@ -21,9 +21,14 @@ use crate::{
 #[derive(Serialize, ToSchema, sqlx::FromRow)]
 pub struct Contact {
     id: Uuid,
+    location_id: Uuid,
     location: String,
     name: String,
     phone: String,
+    /// La clínica usa los mensajes de texto.
+    texts: bool,
+    /// La clínica usa la agenda de citas.
+    agenda: bool,
     notes: String,
     campaign: Option<String>,
     /// Solo aparece si la persona puede escucharla.
@@ -38,7 +43,11 @@ async fn find_contacts(
     let visible = user.scope(Permission::SeeContacts)?;
     let audible = Scope::of(&user.grants, Permission::HearRecordings);
     Ok(sqlx::query_as(
-        "SELECT c.id, l.name AS location, c.name, c.phone, c.notes, c.campaign, r.id AS recording_id
+        "SELECT c.id, c.location_id, l.name AS location, c.name, c.phone, c.notes, c.campaign, r.id AS recording_id,
+                EXISTS (SELECT 1 FROM location_modules x
+                        WHERE x.location_id = c.location_id AND x.module = 'texting') AS texts,
+                EXISTS (SELECT 1 FROM location_modules x
+                        WHERE x.location_id = c.location_id AND x.module = 'appointments') AS agenda
          FROM contacts c
          JOIN locations l ON l.id = c.location_id
          LEFT JOIN recordings r ON r.contact_id = c.id AND EXISTS (

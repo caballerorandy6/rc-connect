@@ -55,6 +55,7 @@ async fn pbx(pool: &PgPool, name: &str) -> Pbx {
         ws_url: "ws://127.0.0.1:8090/ws".into(),
         turn_url: "turn:127.0.0.1:3480".into(),
         password: "x".into(),
+        secret: "secreto-de-prueba".into(),
     };
     let log = dir.join("eventos/eventos.csv");
     let app = routes::app(
@@ -196,6 +197,23 @@ async fn solo_tiene_telefono_quien_tiene_extension(pool: PgPool) {
         get(&app, "", "/api/phone").await.0,
         StatusCode::UNAUTHORIZED
     );
+    // Cada persona recibe la clave de su puesto y de ningún otro; la del repetidor de audio es aparte.
+    let mut keys = Vec::new();
+    for name in ["lucia", "marcos", "tomas"] {
+        let cookie = login(&app, name).await;
+        let (_, body) = get(&app, &cookie, "/api/phone").await;
+        let account = &body["phone"]["account"];
+        assert_eq!(account["turn_password"], "x");
+        assert_ne!(account["password"], "x");
+        keys.push(account["password"].as_str().unwrap().to_owned());
+    }
+    assert_eq!(
+        keys[0],
+        rc_connect::voice::phone_key("secreto-de-prueba", "101")
+    );
+    keys.sort();
+    keys.dedup();
+    assert_eq!(keys.len(), 3);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -692,7 +710,12 @@ async fn se_sabe_quien_contesto_cada_tramo(pool: PgPool) {
             .fetch_one(&pool)
             .await
             .unwrap();
-    let (_, found) = get(&app, &marcos, &format!("/api/activity?person={person}")).await;
+    let (_, found) = get(
+        &app,
+        &marcos,
+        &format!("/api/activity?kind=call&person={person}"),
+    )
+    .await;
     let found = found["entries"].as_array().unwrap();
     assert_eq!(found.len(), 1);
     assert_eq!(
@@ -701,5 +724,424 @@ async fn se_sabe_quien_contesto_cada_tramo(pool: PgPool) {
     );
     // El paciente sigue siendo quien llamó, no la extensión.
     assert!(calls.iter().all(|call| call["contact"] == "Ana Ejemplo"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// La llamada que alguien contesta desde su extensión.
+fn answer(call: &str, second: u32, extension: &str) -> String {
+    let at = 1_797_440_500 + second;
+    format!("{at}.000000|{{\"extra\":\"ANSWER|1|{call}|8001|{extension}\"}}\n")
+}
+
+#[sqlx::test]
+async fn contestar_a_quien_tenia_una_llamada_pendiente_sin_dueno_es_tomarla(pool: PgPool) {
+    let Pbx { app, dir, log } = pbx(&pool, "contestar").await;
+    let lucia = login(&app, "lucia").await;
+    let marcos = login(&app, "marcos").await;
+    // Ana llama y nadie contesta: queda una llamada por devolver, sin dueño.
+    let missed = lines(
+        "1.1",
+        &[
+            (0, "started|0"),
+            (0, "ringing|1"),
+            (20, "NOANSWER|1"),
+            (25, "ended|1"),
+        ],
+    );
+    std::fs::write(&log, &missed).unwrap();
+    catch_up(&pool, &log).await.unwrap();
+    let task_of = async |cookie: &str| {
+        let (_, list) = get(&app, cookie, "/api/tasks").await;
+        assert_eq!(list["tasks"].as_array().unwrap().len(), 1);
+        list["tasks"][0].clone()
+    };
+    let task = task_of(&lucia).await;
+    assert_eq!(
+        (&task["assignee"], &task["in_call_with"]),
+        (&Value::Null, &Value::Null)
+    );
+    let path = format!("/api/tasks/{}", task["call_id"].as_str().unwrap());
+
+    // Vuelve a llamar y Lucía contesta: la llamada pendiente ya es suya, y se ve que está hablando.
+    let talking = missed.clone()
+        + &lines("2.1", &[(100, "started|0"), (100, "ringing|1")])
+        + &answer("2.1", 105, "101");
+    std::fs::write(&log, &talking).unwrap();
+    catch_up(&pool, &log).await.unwrap();
+    // Leerlo otra vez no la toma dos veces.
+    sqlx::query("UPDATE voice_log SET position = 0")
+        .execute(&pool)
+        .await
+        .unwrap();
+    catch_up(&pool, &log).await.unwrap();
+    let mine = task_of(&lucia).await;
+    assert_eq!(
+        (
+            &mine["assignee"],
+            &mine["mine"],
+            &mine["in_call_with"],
+            &mine["in_call_mine"]
+        ),
+        (
+            &json!("Lucía Ferrer"),
+            &json!(true),
+            &json!("Lucía Ferrer"),
+            &json!(true)
+        )
+    );
+    let theirs = task_of(&marcos).await;
+    assert_eq!(
+        (
+            &theirs["mine"],
+            &theirs["in_call_with"],
+            &theirs["in_call_mine"]
+        ),
+        (&json!(false), &json!("Lucía Ferrer"), &json!(false))
+    );
+    // Queda anotado como si hubiera pulsado «Tomar», una sola vez.
+    let (_, detail) = get(&app, &lucia, &path).await;
+    let claims: Vec<_> = detail["history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|event| event["change"]["action"] == "claim")
+        .map(|event| &event["person"])
+        .collect();
+    assert_eq!(claims, [&json!("Lucía Ferrer")]);
+    let (_, activity) = get(&app, &marcos, "/api/activity?kind=task").await;
+    let taken = activity["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["change"]["action"] == "claim")
+        .count();
+    assert_eq!(taken, 1);
+
+    // Al colgar sigue abierta y sigue siendo suya: falta anotar cómo fue.
+    let ended = talking.clone() + &lines("2.1", &[(160, "ended|1")]);
+    std::fs::write(&log, &ended).unwrap();
+    catch_up(&pool, &log).await.unwrap();
+    let after = task_of(&lucia).await;
+    assert_eq!(
+        (&after["assignee"], &after["in_call_with"], &after["status"]),
+        (&json!("Lucía Ferrer"), &Value::Null, &json!("open"))
+    );
+
+    // Si ya es de otra persona, contestar no la cambia de manos.
+    let act = format!("{path}/actions");
+    assert_eq!(
+        post(&app, &lucia, &act, json!({ "action": "release" }))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        post(&app, &marcos, &act, json!({ "action": "claim" }))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let again = ended
+        + &lines("3.1", &[(200, "started|0"), (200, "ringing|1")])
+        + &answer("3.1", 205, "101");
+    std::fs::write(&log, &again).unwrap();
+    catch_up(&pool, &log).await.unwrap();
+    let kept = task_of(&lucia).await;
+    assert_eq!(
+        (
+            &kept["assignee"],
+            &kept["mine"],
+            &kept["in_call_with"],
+            &kept["in_call_mine"]
+        ),
+        (
+            &json!("Marcos Vidal"),
+            &json!(false),
+            &json!("Lucía Ferrer"),
+            &json!(true)
+        )
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn outbound(call: &str, second: u32, step: &str, extension: &str, phone: &str) -> String {
+    let at = 1_797_440_500 + second;
+    format!("{at}.000000|{{\"extra\":\"out-{step}|{call}|8001|{extension}|{phone}\"}}\n")
+}
+
+#[sqlx::test]
+async fn las_llamadas_salientes_quedan_en_el_historial_y_no_cuentan_como_recibidas(pool: PgPool) {
+    let Pbx { app, dir, log } = pbx(&pool, "salientes").await;
+    // Ana llama y nadie contesta: queda por devolver.
+    let mut text = lines(
+        "8.1",
+        &[
+            (0, "started|0"),
+            (0, "ringing|1"),
+            (20, "NOANSWER|1"),
+            (21, "ended|1"),
+        ],
+    );
+    // Lucía la llama dos veces: no contesta, y después hablan 45 segundos.
+    for (call, steps) in [
+        ("8.2", &[("started", 30), ("ended", 50)][..]),
+        (
+            "8.3",
+            &[("started", 60), ("answered", 70), ("ended", 115)][..],
+        ),
+    ] {
+        for (step, second) in steps {
+            text += &outbound(call, *second, step, "101", "+17135550100");
+        }
+    }
+    // A un teléfono que no es de nadie, y una que sigue en curso: no salen en la ficha de Ana.
+    text += &outbound("8.4", 120, "started", "101", "+17135559999");
+    text += &outbound("8.4", 125, "ended", "101", "+17135559999");
+    text += &outbound("8.5", 130, "started", "101", "+17135550100");
+    // En la demo, cada llamada empieza a la hora del reloj de la demo: justo donde acabó la anterior.
+    // Leerlo dos veces no cambia nada.
+    for _ in 0..2 {
+        std::fs::write(&log, &text).unwrap();
+        sqlx::query("UPDATE voice_log SET position = 0")
+            .execute(&pool)
+            .await
+            .unwrap();
+        catch_up(&pool, &log).await.unwrap();
+    }
+
+    let cookie = login(&app, "lucia").await;
+    assert_eq!(calls(&app, &cookie).await.len(), 1);
+    let (_, list) = get(&app, &cookie, "/api/tasks").await;
+    let id = list["tasks"][0]["call_id"].as_str().unwrap();
+    let (_, detail) = get(&app, &cookie, &format!("/api/tasks/{id}")).await;
+    assert_eq!(
+        detail["outbound_calls"],
+        json!([
+            { "at": "2026-12-16T15:00:41Z", "person": "Lucía Ferrer", "seconds": 45 },
+            { "at": "2026-12-16T15:00:21Z", "person": "Lucía Ferrer", "seconds": null },
+        ])
+    );
+
+    // Si la centralita se reinicia, la que estaba en curso se da por terminada.
+    text += "1797440640.000000|{\"extra\":\"restarted\"}\n";
+    std::fs::write(&log, &text).unwrap();
+    catch_up(&pool, &log).await.unwrap();
+    let (_, detail) = get(&app, &cookie, &format!("/api/tasks/{id}")).await;
+    assert_eq!(detail["outbound_calls"].as_array().unwrap().len(), 3);
+    assert_eq!(detail["outbound_calls"][0]["seconds"], json!(null));
+
+    // Otra clínica no la ve.
+    let cookie = login(&app, "tomas").await;
+    let (status, _) = get(&app, &cookie, &format!("/api/tasks/{id}")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[sqlx::test]
+async fn el_buzon_avisa_por_correo_una_vez_y_la_ficha_ofrece_los_audios(pool: PgPool) {
+    let Pbx { app, dir, log } = pbx(&pool, "aviso").await;
+    let message = [
+        (0, "started|0"),
+        (0, "ringing|1"),
+        (20, "NOANSWER|1"),
+        (40, "voicemail|1"),
+        // La centralita lo repite: el aviso no.
+        (40, "voicemail|1"),
+        (40, "ended|1"),
+    ];
+    let talk = [
+        (100, "started|0"),
+        (105, "ringing|1"),
+        (109, "ANSWER|1"),
+        (130, "recorded|1"),
+        (130, "ended|1"),
+    ];
+    std::fs::write(&log, lines("12.1", &message) + &lines("12.2", &talk)).unwrap();
+    catch_up(&pool, &log).await.unwrap();
+
+    let (_, emails) = get(&app, "", "/api/demo/emails").await;
+    let emails = emails.as_array().unwrap();
+    assert_eq!(emails.len(), 1);
+    assert_eq!(
+        (&emails[0]["recipient"], &emails[0]["subject"]),
+        (
+            &json!("recepcion@demo.example"),
+            &json!("Mensaje de voz nuevo en Clínica Jacaranda")
+        )
+    );
+    // Ni quién llamó ni nada del paciente.
+    let text = emails[0].to_string();
+    assert!(!text.contains("Ana") && !text.contains("5550100"));
+
+    let ana: uuid::Uuid =
+        sqlx::query_scalar("SELECT id FROM contacts WHERE phone = '+17135550100'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let path = format!("/api/contacts/{ana}/events");
+    // Lucía no tiene permiso para oír conversaciones; Marcos sí.
+    for (name, recording) in [("lucia", false), ("marcos", true)] {
+        let cookie = login(&app, name).await;
+        let (_, events) = get(&app, &cookie, &path).await;
+        let audios: Vec<_> = events
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|event| event["kind"] == "call")
+            .map(|event| {
+                (
+                    event["voicemail"].as_bool().unwrap(),
+                    event["recording"].as_bool().unwrap(),
+                )
+            })
+            .collect();
+        // Lo último arriba: la conversación grabada y, antes, el mensaje.
+        assert_eq!(audios, [(false, recording), (true, false)], "{name}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[sqlx::test]
+async fn una_llamada_al_911_avisa_una_vez_a_la_direccion_y_a_quien_supervisa_esa_clinica(
+    pool: PgPool,
+) {
+    let Pbx { app, dir, log } = pbx(&pool, "emergencia").await;
+    let line = "1797440500.000000|{\"extra\":\"emergency|13.1|8001|102\"}\n";
+    // La centralita lo repite: el aviso no.
+    std::fs::write(&log, format!("{line}{line}")).unwrap();
+    catch_up(&pool, &log).await.unwrap();
+
+    let expected: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT u.email FROM memberships m
+         JOIN users u ON u.id = m.user_id
+         JOIN phone_lines p ON p.organization_id = m.organization_id AND p.number = '8001'
+         WHERE m.role = 'owner' OR (m.role = 'supervisor' AND m.location_id = p.location_id)
+         ORDER BY u.email",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert!(!expected.is_empty());
+    let (_, emails) = get(&app, "", "/api/demo/emails").await;
+    let emails = emails.as_array().unwrap();
+    let mut recipients: Vec<_> = emails
+        .iter()
+        .map(|email| email["recipient"].as_str().unwrap().to_owned())
+        .collect();
+    recipients.sort();
+    assert_eq!(recipients, expected);
+    for email in emails {
+        assert_eq!(email["subject"], "Se llamó al 911 desde Clínica Jacaranda");
+        assert!(email["body"].as_str().unwrap().contains("extensión 102"));
+    }
+    // Quien supervisa otra clínica no recibe nada.
+    let other: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM emails e JOIN users u ON u.email = e.recipient
+         JOIN memberships m ON m.user_id = u.id
+         JOIN phone_lines p ON p.number = '8002' AND p.location_id = m.location_id
+         WHERE m.role = 'supervisor'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(other, 0);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[sqlx::test]
+async fn una_llamada_a_un_numero_de_origen_suena_en_su_clinica_y_queda_con_su_origen(pool: PgPool) {
+    let Pbx { app: _, dir, log } = pbx(&pool, "origen").await;
+    let steps = [
+        (0, "started|0"),
+        (0, "ringing|1"),
+        (5, "ANSWER|1"),
+        (30, "ended|1"),
+    ];
+    // El número de los anuncios de la segunda clínica.
+    let text = lines("13.1", &steps).replace("|8001|", "|+19365550102|");
+    std::fs::write(&log, text).unwrap();
+    catch_up(&pool, &log).await.unwrap();
+    catch_up(&pool, &log).await.unwrap();
+    let found: Vec<(String, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT l.name, s.source, a.caller, a.status FROM call_sources s
+         JOIN calls k ON k.id = s.call_id
+         JOIN locations l ON l.id = k.location_id
+         JOIN ad_conversions a ON a.call_id = s.call_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        found,
+        [(
+            "Clínica Magnolia".into(),
+            "google_ads".into(),
+            Some("+17135550100".into()),
+            "pending".into()
+        )]
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[sqlx::test]
+async fn una_llamada_desviada_sigue_siendo_de_la_clinica_a_la_que_se_llamo(pool: PgPool) {
+    let Pbx { app, dir, log } = pbx(&pool, "desviada").await;
+    let steps = [
+        (0, "started|0"),
+        (0, "ringing|1"),
+        (15, "NOANSWER|1"),
+        (15, "forwarded|1"),
+        (15, "ringing|2"),
+        (20, "ANSWER|2"),
+        (50, "ended|2"),
+    ];
+    // Contesta Tomás, de la otra clínica: su extensión es la 104.
+    let text =
+        lines("14.1", &steps).replace("ANSWER|2|14.1|8001|+17135550100", "ANSWER|2|14.1|8001|104");
+    std::fs::write(&log, text).unwrap();
+    catch_up(&pool, &log).await.unwrap();
+    let lucia = login(&app, "lucia").await;
+    let list = calls(&app, &lucia).await;
+    assert_eq!(
+        (
+            &list[0]["location"],
+            &list[0]["outcome"],
+            &list[0]["legs"],
+            &list[0]["answered_by"]
+        ),
+        (
+            &json!("Clínica Jacaranda"),
+            &json!("answered"),
+            &json!(2),
+            &json!(["Tomás Rey"])
+        )
+    );
+    let (_, detail) = get(
+        &app,
+        &lucia,
+        &format!("/api/calls/{}", list[0]["id"].as_str().unwrap()),
+    )
+    .await;
+    let kinds: Vec<_> = detail["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|event| event["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "started",
+            "ringing",
+            "not_reached",
+            "forwarded",
+            "ringing",
+            "answered",
+            "ended"
+        ]
+    );
+    // En la otra clínica no aparece como suya.
+    let tomas = login(&app, "tomas").await;
+    assert_eq!(calls(&app, &tomas).await.len(), 0);
     std::fs::remove_dir_all(dir).unwrap();
 }

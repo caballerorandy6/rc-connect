@@ -19,8 +19,10 @@ use crate::{
     clock,
     error::{AppError, ErrorBody},
     inbox,
+    routes::AppState,
     simulator::Scenario,
     tasks::Refusal,
+    tracking,
 };
 
 const MAX_REASON: usize = 500;
@@ -113,9 +115,13 @@ async fn load_events(connection: &mut PgConnection, call_id: Uuid) -> sqlx::Resu
 #[derive(Serialize, ToSchema, sqlx::FromRow)]
 pub struct Call {
     id: Uuid,
+    location_id: Uuid,
     location: String,
+    contact_id: Option<Uuid>,
     /// Sin nombre: no se sabe quién llamó.
     contact: Option<String>,
+    /// La clínica usa la agenda de citas.
+    agenda: bool,
     started_at: DateTime<Utc>,
     ended_at: Option<DateTime<Utc>>,
     outcome: Outcome,
@@ -127,6 +133,9 @@ pub struct Call {
     answered_by: Vec<String>,
     /// Hay grabación y esta persona puede escucharla.
     recorded: bool,
+    /// Si pidió cita y si quedó agendada.
+    #[schema(value_type = Vec<crate::reports::Tag>)]
+    tags: Vec<String>,
 }
 
 async fn find_calls(
@@ -137,14 +146,17 @@ async fn find_calls(
     let scope = user.scope(Permission::SeeContacts)?;
     let audible = Scope::of(&user.grants, Permission::HearRecordings);
     Ok(sqlx::query_as(
-        "SELECT k.id, l.name AS location, c.name AS contact, k.started_at, k.ended_at,
+        "SELECT k.id, k.location_id, l.name AS location, k.contact_id, c.name AS contact, k.started_at, k.ended_at,
+                EXISTS (SELECT 1 FROM location_modules x
+                        WHERE x.location_id = k.location_id AND x.module = 'appointments') AS agenda,
                 k.outcome, k.original_outcome, k.legs, v.dialed,
                 ARRAY(SELECT u.name FROM call_answers a JOIN users u ON u.id = a.user_id
                       WHERE a.call_id = k.id ORDER BY a.leg) AS answered_by,
                 COALESCE(v.has_recording, false) AND EXISTS (
                     SELECT 1 FROM unnest($4::uuid[], $5::uuid[]) AS s (organization_id, location_id)
                     WHERE s.organization_id = k.organization_id
-                      AND (s.location_id IS NULL OR s.location_id = k.location_id)) AS recorded
+                      AND (s.location_id IS NULL OR s.location_id = k.location_id)) AS recorded,
+                ARRAY(SELECT g.tag FROM call_tags g WHERE g.call_id = k.id ORDER BY g.tag DESC) AS tags
          FROM calls k
          JOIN locations l ON l.id = k.location_id
          LEFT JOIN contacts c ON c.id = k.contact_id
@@ -324,6 +336,9 @@ pub async fn correct(
 #[derive(Deserialize, ToSchema)]
 pub struct Simulation {
     scenario: Scenario,
+    /// El número de origen que marcó, si llamó a uno. La llamada entra en la clínica de ese número.
+    #[serde(default)]
+    number: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -334,15 +349,18 @@ pub struct Simulated {
     outcome: Outcome,
 }
 
-/// Simula una llamada en la primera sede de la demo y mueve el reloj hasta que termina.
+/// Simula una llamada en la primera sede de la demo, o en la del número de origen que se marque,
+/// y mueve el reloj hasta que termina.
 #[utoipa::path(post, path = "/api/demo/calls", request_body = Simulation, responses(
     (status = OK, body = Simulated),
+    (status = UNPROCESSABLE_ENTITY, body = ErrorBody),
     (status = INTERNAL_SERVER_ERROR, body = ErrorBody),
 ))]
 pub async fn simulate(
-    State(pool): State<PgPool>,
+    State(state): State<AppState>,
     Json(body): Json<Simulation>,
 ) -> Result<Json<Simulated>, AppError> {
+    let pool = &state.pool;
     let mut tx = pool.begin().await?;
     // El reloj hace de turno: dos simulaciones a la vez no comparten hora ni número.
     let start: DateTime<Utc> = sqlx::query_scalar("SELECT now FROM demo_clock FOR UPDATE")
@@ -362,15 +380,18 @@ pub async fn simulate(
              SELECT c.organization_id, c.location_id, c.id, c.name, l.name AS location,
                     row_number() OVER (ORDER BY c.id) - 1 AS position, count(*) OVER () AS total
              FROM contacts c JOIN locations l ON l.id = c.location_id
-             WHERE c.location_id = (
+             WHERE c.location_id = CASE WHEN $2::text IS NULL THEN (
                  SELECT l.id FROM locations l JOIN organizations o ON o.id = l.organization_id
-                 WHERE o.is_demo ORDER BY l.organization_id, l.id LIMIT 1))
+                 WHERE o.is_demo ORDER BY l.organization_id, l.id LIMIT 1)
+                 ELSE (SELECT location_id FROM tracking_numbers WHERE number = $2) END)
          SELECT organization_id, location_id, id, name, location
          FROM people WHERE position = $1 % total",
     )
     .bind(number)
-    .fetch_one(&mut *tx)
-    .await?;
+    .bind(&body.number)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AppError::Invalid("ese número no es de ninguna clínica"))?;
     let call = CallRef {
         id: Uuid::from_u128((0xCA11 << 64) + number as u128 + 1),
         organization_id,
@@ -378,11 +399,18 @@ pub async fn simulate(
         contact_id: Some(contact_id),
     };
     let (outcome, end) = play(&mut tx, &call, body.scenario, start).await?;
+    if let Some(dialed) = &body.number {
+        tracking::attribute(&mut tx, call.id, dialed, None, start).await?;
+    }
     sqlx::query("UPDATE demo_clock SET now = $1")
         .bind(end)
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    // La llamada ya está guardada: si el aviso falla, se vuelve a intentar con la siguiente.
+    if let Err(error) = tracking::report_pending(pool, state.ads).await {
+        tracing::warn!(?error, "no se pudo avisar a Google Ads");
+    }
     Ok(Json(Simulated {
         id: call.id,
         contact,

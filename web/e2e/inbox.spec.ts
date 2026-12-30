@@ -21,10 +21,17 @@ test("una llamada perdida aparece sola en menos de 5 segundos y acaba en cita", 
 
   await page.getByRole("button", { name: "Tomar la llamada de Ana Ejemplo" }).click();
   await expect(tasks(page)).toContainText("La tienes tú");
+  // Primero se llama: cómo fue no se pregunta hasta entonces. Aquí Lucía llamó desde el teléfono de mesa.
+  await expect(page.getByRole("button", { name: "Llamar a Ana Ejemplo" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "No contesta" })).toHaveCount(0);
+  const said = page.getByRole("button", { name: "Ya llamé desde otro teléfono" });
   await advance(request, 4);
+  await said.click();
   await page.getByRole("button", { name: "No contesta" }).click();
   await expect(tasks(page)).toContainText("Primer intento: 4 min");
   await advance(request, 3);
+  // Anotado el intento, vuelve a pedir la llamada.
+  await said.click();
   await page.getByRole("button", { name: "Hablamos" }).click();
   await expect(tasks(page)).toContainText("Primer intento: 4 min · Contacto: 7 min");
 
@@ -36,10 +43,12 @@ test("una llamada perdida aparece sola en menos de 5 segundos y acaba en cita", 
     "Llamó: perdida",
   ]);
 
-  await page.getByRole("button", { name: "Guardar cita" }).click();
-  await page.getByLabel("Fecha y hora de la clínica").fill("2026-12-17T10:00");
+  await page.getByRole("button", { name: "Agendar cita" }).click();
+  const when = page.getByRole("group", { name: "Fecha y hora de la clínica" });
+  await when.getByLabel("Día").fill("17/12/2026");
+  await when.getByLabel("Hora").fill("10:00");
   await checkPage(page);
-  await page.locator("form").getByRole("button", { name: "Guardar cita" }).click();
+  await page.locator("form").getByRole("button", { name: "Agendar cita" }).click();
   await expect(page.getByText("Cita guardada para Ana Ejemplo.")).toBeVisible();
   await expect(tasks(page)).toHaveCount(0);
 });
@@ -86,6 +95,7 @@ test("confirmar un contacto dudoso cierra la tarea y corrige la llamada", async 
   await simulate(request, "phone_system");
   await enterAs(page, "Lucía Ferrer");
   await page.getByRole("button", { name: /^Tomar la llamada/ }).click();
+  await page.getByRole("button", { name: "Más opciones" }).click();
   await page.getByRole("button", { name: "Corregir resultado" }).click();
   await page.getByLabel("Motivo").fill("Hablé yo con Ana");
   await page.locator("form").getByRole("button", { name: "Corregir resultado" }).click();
@@ -134,6 +144,11 @@ test("abrir otra ficha no toma la llamada, y la del trabajo en curso no cambia s
   await expect(file("Ana Ejemplo")).toBeVisible();
   await expect(page.getByRole("button", { name: "Tomar la llamada de Ana Ejemplo" })).toBeVisible();
   await page.getByRole("button", { name: "Tomar la llamada de Ana Ejemplo" }).click();
+  // Lo que casi nunca hace falta espera en «Más opciones».
+  const more = page.getByRole("button", { name: "Más opciones" });
+  await expect(page.getByRole("button", { name: "Descartar" })).toBeHidden();
+  await more.click();
+  await expect(more).toHaveAttribute("aria-expanded", "true");
   await page.getByRole("button", { name: "Descartar" }).click();
   await page.getByLabel("Motivo").fill("Número equivocado");
   expect((await request.post("/api/demo/morning")).ok()).toBe(true);
@@ -144,4 +159,45 @@ test("abrir otra ficha no toma la llamada, y la del trabajo en curso no cambia s
   await page.getByRole("button", { name: "Luis Muestra", exact: true }).first().click();
   await expect(file("Luis Muestra")).toBeVisible();
   await expect(tasks(page).filter({ hasText: "La tienes tú" })).toHaveCount(1);
+});
+
+test("quien ve varias sedes lee la sede en cada fila y filtra por vencidas, sin dueño y sede", async ({ page, request }) => {
+  expect((await request.post("/api/demo/morning")).ok()).toBe(true);
+  await enterAs(page, "Elena Duarte");
+  await goTo(page, "Por llamar");
+  const filters = page.getByRole("search", { name: "Filtrar las llamadas por devolver" });
+  const shown = filters.getByRole("status");
+  await expect(shown).toHaveText(/^(\d+) de \1$/);
+  const all = await tasks(page).count();
+  expect(all).toBeGreaterThan(3);
+  // Cada fila dice de qué sede es, antes que nada.
+  await expect(tasks(page).first().locator(".who-called p")).toHaveText(/^Clínica \S+ · /);
+  await checkPage(page);
+
+  const overdue = filters.getByRole("button", { name: /^\d+ vencidas?$/ });
+  const count = Number((await overdue.textContent())!.match(/\d+/)![0]);
+  await overdue.click();
+  await expect(overdue).toHaveAttribute("aria-pressed", "true");
+  await expect(tasks(page)).toHaveCount(count);
+  await expect(shown).toHaveText(`${count} de ${all}`);
+  await expect(tasks(page).locator(".wait.overdue")).toHaveCount(count);
+
+  // Por sede: solo quedan las de esa, y el resumen cuenta las suyas.
+  await filters.getByRole("button", { name: "Quitar filtros" }).click();
+  await expect(tasks(page)).toHaveCount(all);
+  const clinic = (await tasks(page).first().locator(".who-called p").textContent())!.split(" · ")[0]!;
+  await filters.getByLabel("Sede").selectOption({ label: clinic });
+  const here = await tasks(page).count();
+  expect(here).toBeLessThan(all);
+  for (const row of await tasks(page).locator(".who-called p").all()) await expect(row).toHaveText(new RegExp(`^${clinic} · `));
+  await expect(filters.getByRole("button", { name: /sin dueño$/ })).toHaveText(new RegExp(`^[0-${here}] sin dueño$`));
+  await checkPage(page);
+});
+
+test("recepción de una sola sede no ve filtros ni la sede en la fila", async ({ page, request }) => {
+  await simulate(request, "no_answer");
+  await enterAs(page, "Lucía Ferrer");
+  await expect(tasks(page)).toHaveCount(1);
+  await expect(page.getByRole("search", { name: "Filtrar las llamadas por devolver" })).toHaveCount(0);
+  await expect(tasks(page).first().locator(".who-called p")).toHaveText("Perdida");
 });

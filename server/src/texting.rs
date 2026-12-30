@@ -1,5 +1,6 @@
-//! Mensajes de texto con los pacientes. La demo los guarda, pero no los envía: solo
-//! aparecen en el teléfono inventado del paciente.
+//! Mensajes de texto con los pacientes. Cada clínica escribe desde su número, y solo cuando las
+//! operadoras han aprobado su registro. La demo los guarda pero no los envía: solo aparecen en
+//! el teléfono inventado del paciente.
 
 use axum::{
     Json,
@@ -16,8 +17,12 @@ use crate::{
     access::Permission,
     audit,
     auth::CurrentUser,
+    awssms::{AwsSms, Event},
+    carriers::{Delivery, SmsCarrier, SmsOutcome},
     clock,
     error::{AppError, ErrorBody},
+    monitoring,
+    routes::AppState,
 };
 
 const MAX_TEXT: usize = 480;
@@ -78,6 +83,9 @@ pub async fn conversations(
              SELECT 1 FROM unnest($1::uuid[], $2::uuid[]) AS s (organization_id, location_id)
              WHERE s.organization_id = c.organization_id
                AND (s.location_id IS NULL OR s.location_id = c.location_id))
+           AND EXISTS (
+             SELECT 1 FROM location_modules x
+             WHERE x.location_id = c.location_id AND x.module = 'texting')
          ORDER BY m.id DESC LIMIT 200",
     )
     .bind(scope.organizations)
@@ -92,7 +100,11 @@ pub async fn unread(connection: &mut PgConnection, user: &CurrentUser) -> Result
     let scope = user.scope(Permission::SeeContacts)?;
     Ok(sqlx::query_scalar(
         "SELECT count(*) FROM messages m
-         WHERE m.sent_by IS NULL AND NOT m.is_read AND EXISTS (
+         WHERE m.sent_by IS NULL AND NOT m.is_read
+           AND EXISTS (
+             SELECT 1 FROM location_modules x
+             WHERE x.location_id = m.location_id AND x.module = 'texting')
+           AND EXISTS (
              SELECT 1 FROM unnest($1::uuid[], $2::uuid[]) AS s (organization_id, location_id)
              WHERE s.organization_id = m.organization_id
                AND (s.location_id IS NULL OR s.location_id = m.location_id))",
@@ -103,11 +115,70 @@ pub async fn unread(connection: &mut PgConnection, user: &CurrentUser) -> Result
     .await?)
 }
 
+/// En qué punto está el registro de la clínica ante las operadoras (10DLC).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+pub enum SmsRegistration {
+    /// Sin empezar.
+    None,
+    /// Enviado; las operadoras todavía no han contestado.
+    Pending,
+    Approved,
+    Rejected,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+pub enum TextStatus {
+    /// Lo escribió el paciente.
+    Received,
+    /// Entregado al proveedor; todavía no se sabe si llegó.
+    Sending,
+    Delivered,
+    /// El teléfono no lo aceptó: un fijo, un número que ya no existe…
+    Failed,
+}
+
 #[derive(sqlx::FromRow)]
 struct Recipient {
     organization_id: Uuid,
     location_id: Uuid,
     no_texts: bool,
+    phone: String,
+    /// El número desde el que escribe la clínica.
+    sms_number: Option<String>,
+    sms_registration: SmsRegistration,
+    /// Una clínica inventada: lo suyo no sale nunca por un proveedor de verdad.
+    is_demo: bool,
+}
+
+impl Recipient {
+    /// Sin número o sin la aprobación de las operadoras, la clínica recibe pero no envía.
+    fn sender(&self) -> Option<&str> {
+        self.sms_number
+            .as_deref()
+            .filter(|_| self.sms_registration == SmsRegistration::Approved)
+    }
+}
+
+/// Un contacto de una clínica que usa los mensajes. Sin ellos, es como si no existiera.
+async fn texter(connection: &mut PgConnection, id: Uuid) -> Result<Recipient, AppError> {
+    sqlx::query_as(
+        "SELECT c.organization_id, c.location_id, c.no_texts, c.phone, l.sms_number, l.sms_registration,
+                o.is_demo
+         FROM contacts c JOIN locations l ON l.id = c.location_id
+         JOIN organizations o ON o.id = c.organization_id
+         WHERE c.id = $1 AND EXISTS (
+             SELECT 1 FROM location_modules x
+             WHERE x.location_id = c.location_id AND x.module = 'texting')
+         FOR UPDATE OF c",
+    )
+    .bind(id)
+    .fetch_optional(connection)
+    .await?
+    .ok_or(AppError::NotFound)
 }
 
 async fn recipient(
@@ -115,13 +186,7 @@ async fn recipient(
     user: &CurrentUser,
     id: Uuid,
 ) -> Result<Recipient, AppError> {
-    let found: Recipient = sqlx::query_as(
-        "SELECT organization_id, location_id, no_texts FROM contacts WHERE id = $1 FOR UPDATE",
-    )
-    .bind(id)
-    .fetch_optional(connection)
-    .await?
-    .ok_or(AppError::NotFound)?;
+    let found = texter(connection, id).await?;
     if user
         .roles_with(
             Permission::SeeContacts,
@@ -142,12 +207,15 @@ pub struct TextMessage {
     at: DateTime<Utc>,
     /// Quién lo escribió en la clínica. Vacío: el paciente.
     person: Option<String>,
+    status: TextStatus,
 }
 
 #[derive(Serialize, ToSchema)]
 pub struct Thread {
     /// Pidió no recibir mensajes.
     no_texts: bool,
+    /// La clínica tiene número y la aprobación de las operadoras para escribir.
+    can_send: bool,
     /// Del más antiguo al más reciente.
     messages: Vec<TextMessage>,
 }
@@ -155,7 +223,7 @@ pub struct Thread {
 async fn load(connection: &mut PgConnection, contact_id: Uuid) -> sqlx::Result<Vec<TextMessage>> {
     sqlx::query_as(
         "SELECT * FROM (
-             SELECT m.id, m.body, m.at, u.name AS person
+             SELECT m.id, m.body, m.at, u.name AS person, m.status
              FROM messages m LEFT JOIN users u ON u.id = m.sent_by
              WHERE m.contact_id = $1 ORDER BY m.id DESC LIMIT 200) last
          ORDER BY id",
@@ -177,7 +245,7 @@ pub async fn open_thread(
     Path(id): Path<Uuid>,
 ) -> Result<Json<Thread>, AppError> {
     let mut tx = pool.begin().await?;
-    let Recipient { no_texts, .. } = recipient(&mut tx, &user, id).await?;
+    let to = recipient(&mut tx, &user, id).await?;
     let messages = load(&mut tx, id).await?;
     sqlx::query(
         "UPDATE messages SET is_read = true WHERE contact_id = $1 AND sent_by IS NULL AND NOT is_read",
@@ -187,7 +255,11 @@ pub async fn open_thread(
     .await?;
     audit::viewed(&mut tx, user.id, id).await?;
     tx.commit().await?;
-    Ok(Json(Thread { no_texts, messages }))
+    Ok(Json(Thread {
+        no_texts: to.no_texts,
+        can_send: to.sender().is_some(),
+        messages,
+    }))
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -214,19 +286,47 @@ impl NewMessage {
     (status = UNPROCESSABLE_ENTITY, body = ErrorBody),
 ))]
 pub async fn write(
-    State(pool): State<PgPool>,
+    State(state): State<AppState>,
     user: CurrentUser,
     Path(id): Path<Uuid>,
     Json(message): Json<NewMessage>,
 ) -> Result<StatusCode, AppError> {
-    let mut tx = pool.begin().await?;
+    let mut tx = state.pool.begin().await?;
     let to = recipient(&mut tx, &user, id).await?;
     let text = message.text()?;
     if to.no_texts {
         return Err(AppError::Invalid("esta persona pidió no recibir mensajes"));
     }
-    insert(&mut tx, &to, id, Some(user.id), text).await?;
+    let Some(from) = to.sender() else {
+        return Err(AppError::Invalid(
+            "esta clínica todavía no puede enviar mensajes: falta su registro ante las operadoras",
+        ));
+    };
+    let message_id = insert(&mut tx, &to, id, Some(user.id), text, None).await?;
+    // Queda guardado antes de salir: si el proveedor falla, el intento no se pierde.
     tx.commit().await?;
+    // Lo de la demo no sale nunca, y lo de una clínica de verdad no se da por enviado sin proveedor.
+    let outcome = match (&state.sms, to.is_demo) {
+        (_, true) => SmsCarrier::Demo.send(from, &to.phone, text).await,
+        (SmsCarrier::Demo, false) => Err(anyhow::anyhow!("no hay proveedor de mensajes")),
+        (carrier, false) => carrier.send(from, &to.phone, text).await,
+    };
+    let (status, carrier_ref) = match outcome {
+        Ok(SmsOutcome::Done(Delivery::Sent)) => (TextStatus::Delivered, None),
+        Ok(SmsOutcome::Done(Delivery::Failed)) => (TextStatus::Failed, None),
+        Ok(SmsOutcome::Queued(reference)) => (TextStatus::Sending, Some(reference)),
+        Err(error) => {
+            tracing::error!(?error, "el proveedor de mensajes no respondió");
+            monitoring::report("mensajes", &monitoring::name_of(&error));
+            (TextStatus::Failed, None)
+        }
+    };
+    sqlx::query("UPDATE messages SET status = $2, carrier_ref = $3 WHERE id = $1")
+        .bind(message_id)
+        .bind(status)
+        .bind(carrier_ref)
+        .execute(&state.pool)
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -236,11 +336,12 @@ async fn insert(
     contact_id: Uuid,
     sent_by: Option<Uuid>,
     text: &str,
-) -> sqlx::Result<()> {
+    carrier_ref: Option<&str>,
+) -> sqlx::Result<i64> {
     let now = clock::now(tx).await?;
-    sqlx::query(
-        "INSERT INTO messages (organization_id, location_id, contact_id, sent_by, body, at)
-         VALUES ($1, $2, $3, $4, $5, $6)",
+    sqlx::query_scalar(
+        "INSERT INTO messages (organization_id, location_id, contact_id, sent_by, body, at, status, carrier_ref)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
     )
     .bind(to.organization_id)
     .bind(to.location_id)
@@ -248,9 +349,14 @@ async fn insert(
     .bind(sent_by)
     .bind(text)
     .bind(now)
-    .execute(tx)
-    .await?;
-    Ok(())
+    .bind(if sent_by.is_some() {
+        TextStatus::Sending
+    } else {
+        TextStatus::Received
+    })
+    .bind(carrier_ref)
+    .fetch_one(tx)
+    .await
 }
 
 async fn demo_patient(connection: &mut PgConnection) -> Result<Uuid, AppError> {
@@ -272,7 +378,10 @@ async fn demo_patient(connection: &mut PgConnection) -> Result<Uuid, AppError> {
 pub async fn demo_texts(State(pool): State<PgPool>) -> Result<Json<Vec<TextMessage>>, AppError> {
     let mut connection = pool.acquire().await?;
     let id = demo_patient(&mut connection).await?;
-    Ok(Json(load(&mut connection, id).await?))
+    let mut texts = load(&mut connection, id).await?;
+    // Lo que no se entregó nunca llegó a su teléfono.
+    texts.retain(|text| text.status != TextStatus::Failed);
+    Ok(Json(texts))
 }
 
 /// El paciente inventado escribe a la clínica.
@@ -288,19 +397,63 @@ pub async fn demo_reply(
     let text = message.text()?;
     let mut tx = pool.begin().await?;
     let id = demo_patient(&mut tx).await?;
-    receive(&mut tx, id, text).await?;
+    // Llega por el número de su clínica, como llegará de verdad.
+    let dialed = texter(&mut tx, id)
+        .await?
+        .sms_number
+        .ok_or(AppError::NotFound)?;
+    if !receive(&mut tx, &dialed, DEMO_PHONE, text, None).await? {
+        return Err(AppError::NotFound);
+    }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn receive(tx: &mut PgConnection, contact_id: Uuid, text: &str) -> sqlx::Result<()> {
-    let from: Recipient = sqlx::query_as(
-        "SELECT organization_id, location_id, no_texts FROM contacts WHERE id = $1 FOR UPDATE",
+/// Lo que llega por la línea a un número de la aplicación. Devuelve falso si ese número no es de
+/// ninguna clínica que use los mensajes. Quien escribe sin estar en los contactos queda apuntado
+/// con su teléfono por nombre: recepción sabrá quién es al leerlo.
+pub async fn receive(
+    tx: &mut PgConnection,
+    dialed: &str,
+    from: &str,
+    text: &str,
+    carrier_ref: Option<&str>,
+) -> Result<bool, AppError> {
+    let location: Option<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT l.organization_id, l.id FROM locations l
+         WHERE l.sms_number = $1 AND EXISTS (
+             SELECT 1 FROM location_modules x
+             WHERE x.location_id = l.id AND x.module = 'texting')",
     )
-    .bind(contact_id)
-    .fetch_one(&mut *tx)
+    .bind(dialed)
+    .fetch_optional(&mut *tx)
     .await?;
-    insert(tx, &from, contact_id, None, text).await?;
+    let Some((organization_id, location_id)) = location else {
+        return Ok(false);
+    };
+    let known: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM contacts WHERE location_id = $1 AND phone = $2 ORDER BY id LIMIT 1",
+    )
+    .bind(location_id)
+    .bind(from)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let contact_id = match known {
+        Some(id) => id,
+        None => {
+            sqlx::query_scalar(
+                "INSERT INTO contacts (id, organization_id, location_id, name, phone)
+                 VALUES (gen_random_uuid(), $1, $2, $3, $3) RETURNING id",
+            )
+            .bind(organization_id)
+            .bind(location_id)
+            .bind(from)
+            .fetch_one(&mut *tx)
+            .await?
+        }
+    };
+    let from = texter(tx, contact_id).await?;
+    insert(tx, &from, contact_id, None, text, carrier_ref).await?;
     if let Some(wish) = wish(text) {
         sqlx::query("UPDATE contacts SET no_texts = $2 WHERE id = $1")
             .bind(contact_id)
@@ -308,7 +461,84 @@ async fn receive(tx: &mut PgConnection, contact_id: Uuid, text: &str) -> sqlx::R
             .execute(tx)
             .await?;
     }
-    Ok(())
+    Ok(true)
+}
+
+/// Cada cuánto se mira la cola del proveedor.
+const PAUSE: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Mientras el servidor esté en marcha: guarda lo que escriben los pacientes y anota qué fue de cada envío.
+pub async fn follow(pool: PgPool, carrier: SmsCarrier) {
+    let SmsCarrier::Aws(aws) = carrier else {
+        return;
+    };
+    loop {
+        if let Err(error) = sync(&pool, &aws).await {
+            tracing::warn!(
+                ?error,
+                "no se pudo poner al día los mensajes con el proveedor"
+            );
+            monitoring::report("mensajes", &monitoring::name_of(&error));
+        }
+        tokio::time::sleep(PAUSE).await;
+    }
+}
+
+/// Una pasada: vacía la cola del proveedor. Devuelve cuántas cosas atendió.
+pub async fn sync(pool: &PgPool, aws: &std::sync::Arc<AwsSms>) -> anyhow::Result<usize> {
+    let mut handled = 0;
+    // Con tope, por si alguien llena la cola: lo demás espera a la siguiente pasada.
+    for _ in 0..20 {
+        let batch = aws.waiting().await?;
+        if batch.is_empty() {
+            break;
+        }
+        for queued in batch {
+            match &queued.event {
+                Event::Incoming { id, from, to, text } => {
+                    let mut tx = pool.begin().await?;
+                    // Si se cortó justo después de guardarlo, ya está aquí: solo falta quitarlo de la cola.
+                    let known: bool = sqlx::query_scalar(
+                        "SELECT EXISTS (SELECT 1 FROM messages WHERE carrier_ref = $1)",
+                    )
+                    .bind(id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+                    if !known {
+                        match receive(&mut tx, to, from, text, Some(id)).await {
+                            Ok(true) => tx.commit().await?,
+                            // De un número que no es de ninguna clínica: no se guarda.
+                            Ok(false) => tracing::warn!(
+                                "llegó un mensaje a un número que no es de ninguna clínica"
+                            ),
+                            Err(error) => {
+                                anyhow::bail!("no se pudo guardar un mensaje recibido: {error}")
+                            }
+                        }
+                    }
+                }
+                Event::Outcome { message, delivery } => {
+                    let status = match delivery {
+                        Delivery::Sent => TextStatus::Delivered,
+                        Delivery::Failed => TextStatus::Failed,
+                    };
+                    // Un «entregado» que llega después de un fallo provisional manda; al revés, no.
+                    sqlx::query(
+                        "UPDATE messages SET status = $2
+                         WHERE carrier_ref = $1 AND sent_by IS NOT NULL AND status <> 'delivered'",
+                    )
+                    .bind(message)
+                    .bind(status)
+                    .execute(pool)
+                    .await?;
+                }
+                Event::Other => {}
+            }
+            aws.done(&queued).await?;
+            handled += 1;
+        }
+    }
+    Ok(handled)
 }
 
 #[cfg(test)]

@@ -1,0 +1,20 @@
+/* La web de ejemplo de una clínica. Aparte de la página: la aplicación no admite estilos escritos dentro. */
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 1.0625rem/1.5 system-ui, sans-serif; color: #17181c; background: #f3f1ec; }
+header, main { max-width: 44rem; margin: 0 auto; padding: 1.5rem 1.25rem; }
+header { padding-bottom: 0; }
+header p { margin: 0; color: #565a63; }
+h1 { margin: 0.25rem 0 0; font-size: 2rem; line-height: 1.15; }
+h2 { margin: 0 0 0.5rem; font-size: 1.1875rem; }
+section { margin-top: 1.25rem; padding: 1.25rem; border-radius: 0.5rem; background: #fff; }
+section p { margin: 0 0 0.75rem; }
+.tel { display: inline-block; font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; color: #17181c; }
+ul { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+.way, button { display: block; width: 100%; min-height: 2.75rem; padding: 0.625rem 1rem; border: 1px solid #c9ccd3; border-radius: 0.5rem; font: inherit; font-weight: 600; color: #17181c; background: #fff; text-align: start; text-decoration: none; cursor: pointer; }
+.way[aria-current] { border-color: #17181c; background: #17181c; color: #fff; }
+button { width: auto; border-color: #17181c; background: #17181c; color: #fff; }
+button:disabled { opacity: 0.6; cursor: default; }
+a:focus-visible, button:focus-visible { outline: 3px solid #1f5fd1; outline-offset: 2px; }
+[role="status"] { min-height: 1.5rem; margin: 0.75rem 0 0; }
+.note { color: #565a63; font-size: 0.9375rem; }
